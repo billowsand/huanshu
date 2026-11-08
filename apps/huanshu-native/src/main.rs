@@ -6,7 +6,7 @@
 // 发布版不弹控制台窗口：换回 Windows 子系统。
 // 命令行模式（`--quit-after`、`--export-pdf`）不受影响——父进程重定向的 stdout/stderr
 // 句柄照旧可写，`[coldstart]`、`[export]` 这些行仍在。debug 构建保留控制台，日志直接可见。
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(all(not(debug_assertions), windows), windows_subsystem = "windows")]
 
 mod app;
 mod cli;
@@ -50,6 +50,10 @@ fn main() {
             gpui_kit::init(cx);
             // 退出、菜单栏、⌘Q（macOS）；关掉最后一个窗口即退出（全平台）。
             platform::init(cx);
+            // Linux：给应用一个身份（Wayland 的 app id / 通知里的应用名），
+            // 桌面环境才能把窗口和 .desktop 文件对上（任务栏图标、窗口分组）。
+            #[cfg(target_os = "linux")]
+            cx.set_app_identity("huanshu-native", "幻述");
             theme::init_typography(cx);
             let (shared, current, _data_dir) = app::load();
             let theme_id = match cli.theme.as_deref() {
@@ -95,6 +99,12 @@ fn main() {
                 ..gpui_kit::component::TitleBar::title_bar_options()
             });
             options.window_min_size = Some(size(px(1080.), px(680.)));
+            // Linux（Wayland 的 XDG_TOPLEVEL_APP_ID / X11 的 WM_CLASS）：窗口的 app id
+            // 要与安装的 .desktop 文件同名，任务栏与窗口分组才会认出这是哪个应用。
+            #[cfg(target_os = "linux")]
+            {
+                options.app_id = Some("huanshu-native".into());
+            }
             options.window_bounds = Some(WindowBounds::Windowed(Bounds::centered(
                 None,
                 size(px(1440.), px(900.)),

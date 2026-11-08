@@ -335,9 +335,11 @@ fn with_extension(path: PathBuf, filter: FileFilter) -> PathBuf {
 /// 本平台默认中文字体（与 core 的 `FontSettings::default` 同一个值）。
 pub const DEFAULT_FONT: &str = slide_typst::DEFAULT_FONT;
 
-/// [`DEFAULT_FONT`] 的中文显示名（字体列表还没读出来时用）。
+/// [`DEFAULT_FONT`] 的显示名（字体列表还没读出来时用）。
 pub const DEFAULT_FONT_LABEL: &str = if cfg!(target_os = "macos") {
     "苹方"
+} else if cfg!(target_os = "linux") {
+    "Noto Sans CJK SC"
 } else {
     "微软雅黑"
 };
@@ -345,6 +347,8 @@ pub const DEFAULT_FONT_LABEL: &str = if cfg!(target_os = "macos") {
 /// 界面字体解析的最后一道兜底（都没装时 GPUI 再落到系统 UI 字体）。
 pub const UI_FALLBACK_FONT: &str = if cfg!(target_os = "macos") {
     "Hiragino Sans GB"
+} else if cfg!(target_os = "linux") {
+    "Noto Sans"
 } else {
     "Segoe UI"
 };
@@ -353,19 +357,13 @@ pub const UI_FALLBACK_FONT: &str = if cfg!(target_os = "macos") {
 ///
 /// 设置里存的是字体的英文名（`SimSun`），GPUI 在 Windows 上只按系统语言列名（中文系统上是
 /// `宋体`），只查那份清单会把宋体、微软雅黑这类中文字体全判成没装、悄悄换成兜底字体。
-/// Windows 另经 DirectWrite 按全部本地化名查一次；macOS 的 GPUI 清单就是英文名，与设置一致。
+/// Windows 另经 DirectWrite 按全部本地化名查一次；macOS 与 Linux 走 fontdb
+/// （与 Typst 扫字体同一个库），任一本地化名都算命中。
 pub fn font_installed(name: &str, gpui_names: &[String]) -> bool {
     if gpui_names.iter().any(|f| f.eq_ignore_ascii_case(name)) {
         return true;
     }
-    #[cfg(windows)]
-    {
-        huanshu_core::fonts::has_family(name)
-    }
-    #[cfg(not(windows))]
-    {
-        false
-    }
+    huanshu_core::fonts::has_family(name)
 }
 
 /// 设置页字体选择器无搜索词时置顶的常用字体（原版 `commonNames`）。
@@ -386,7 +384,30 @@ pub fn common_font_names(code: bool) -> &'static [&'static str] {
             ]
         }
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "linux")]
+    {
+        if code {
+            &[
+                "Noto Sans Mono CJK SC",
+                "Noto Sans Mono",
+                "DejaVu Sans Mono",
+                "JetBrains Mono",
+                DEFAULT_FONT,
+            ]
+        } else {
+            &[
+                DEFAULT_FONT,
+                "Source Han Sans SC",
+                "WenQuanYi Micro Hei",
+                "LXGW WenKai",
+                "Noto Sans",
+                "Noto Serif",
+                "DejaVu Sans",
+                "Georgia",
+            ]
+        }
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "linux")))]
     {
         if code {
             &["Consolas", "Cascadia Code", "JetBrains Mono", DEFAULT_FONT]

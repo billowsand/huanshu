@@ -1256,6 +1256,11 @@ mod tests {
             font("Menlo", "Menlo", &[]),
             font("PingFang SC", "苹方-简", &["苹方-简"]),
             font("Songti SC", "宋体-简", &["宋体-简"]),
+            // Linux 的常用字体（`platform::common_font_names` 的 Linux 名单）。
+            font("Noto Sans CJK SC", "Noto Sans CJK SC", &[]),
+            font("Noto Sans Mono CJK SC", "Noto Sans Mono CJK SC", &[]),
+            font("Noto Sans", "Noto Sans", &[]),
+            font("DejaVu Sans Mono", "DejaVu Sans Mono", &[]),
         ]
     }
 

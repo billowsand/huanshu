@@ -188,31 +188,50 @@ pub const SUPPORTED_KINDS: &[&str] = &[
 ];
 
 /// 本平台的默认中文字体：设置页「恢复默认」、界面字体与 Typst 兜底链都从这里取。
-/// Windows（以及 Linux）保持原值；macOS 没有微软雅黑，用系统自带的苹方。
-#[cfg(not(target_os = "macos"))]
+/// Windows 用微软雅黑，macOS 用系统自带的苹方，Linux 用发行版几乎都装的思源黑体
+/// （`noto-fonts-cjk`，家族名 `Noto Sans CJK SC`）——Linux 上没有微软雅黑，
+/// 沿用 Windows 的默认值会让整副幻灯片落到 Typst 的兜底字体上。
+#[cfg(windows)]
 pub const DEFAULT_FONT: &str = "Microsoft YaHei";
 #[cfg(target_os = "macos")]
 pub const DEFAULT_FONT: &str = "PingFang SC";
+#[cfg(target_os = "linux")]
+pub const DEFAULT_FONT: &str = "Noto Sans CJK SC";
 
 /// 本平台的默认数学字体（必须在 [`MATH_FONTS`] 里）：Windows 自带 Cambria Math，
-/// macOS 自带 STIX Two Math（`/System/Library/Fonts/Supplemental`）。
-#[cfg(not(target_os = "macos"))]
+/// macOS 自带 STIX Two Math（`/System/Library/Fonts/Supplemental`），
+/// Linux 常见的是 TeX 发行版里的 STIX Two Math；都没装时 Typst 自己回落到内嵌的
+/// New Computer Modern Math（[`MATH_FONTS`] 里也在链上）。
+#[cfg(windows)]
 pub const DEFAULT_MATH_FONT: &str = "Cambria Math";
-#[cfg(target_os = "macos")]
+#[cfg(not(windows))]
 pub const DEFAULT_MATH_FONT: &str = "STIX Two Math";
 
 /// 默认等宽字体（[`FontRoles::uniform`] 的代码角色排在中文字体前面）。
-#[cfg(not(target_os = "macos"))]
+#[cfg(windows)]
 pub const DEFAULT_CODE_FONTS: &[&str] = &["Cascadia Mono", "Consolas"];
 #[cfg(target_os = "macos")]
 pub const DEFAULT_CODE_FONTS: &[&str] = &["Menlo", "Monaco"];
+#[cfg(target_os = "linux")]
+pub const DEFAULT_CODE_FONTS: &[&str] = &[
+    "Noto Sans Mono CJK SC",
+    "Noto Sans Mono",
+    "DejaVu Sans Mono",
+];
 
 /// 追加在通用中文兜底之后、只在本平台才有的中文字体。macOS 的苹方是按需下载的系统资源
 /// （`/System/Library/AssetsV2`），万一没下载，这几款随系统常驻在 `/System/Library/Fonts`。
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 const PLATFORM_CJK_FALLBACKS: &[&str] = &[];
 #[cfg(target_os = "macos")]
 const PLATFORM_CJK_FALLBACKS: &[&str] = &["Hiragino Sans GB", "Heiti SC", "Songti SC"];
+/// Linux 上的常见中文字体（Debian/Ubuntu 是 Noto，Arch 系还有文泉驿与霞鹜文楷）。
+#[cfg(target_os = "linux")]
+const PLATFORM_CJK_FALLBACKS: &[&str] = &[
+    "Source Han Sans SC",
+    "WenQuanYi Micro Hei",
+    "LXGW WenKai",
+];
 
 /// Theme ids with a Typst token file under `typst/themes/`; unknown ids fall
 /// back to `light-notes` (see `themes` in `typst/main.typ`).
@@ -349,6 +368,9 @@ struct FormulaInput<'a> {
     fonts: Vec<String>,
     /// Installed entries of [`MATH_FONTS`], in order; empty if none is.
     math_fonts: Vec<String>,
+    /// Page margin in points: the page hugs the formula, so the margin is the
+    /// slack that keeps ink outside the content box from being cut off.
+    margin_pt: f64,
 }
 
 /// A slide whose content did not fit even at the smallest fit factor; it was
@@ -472,6 +494,42 @@ pub const FORMULA_PIXEL_PER_PT: f64 = 4.0;
 /// up the page size or the raster.
 const MIN_FORMULA_SIZE_PT: f64 = 4.0;
 const MAX_FORMULA_SIZE_PT: f64 = 200.0;
+
+/// Page margins (in points) tried when laying a formula out, smallest first.
+///
+/// The page hugs the formula, so the margin is the slack between the content box
+/// and the page edge: ink that sticks out of the content box (a superscript
+/// taller than the line box) is cut off at the page edge. How far it sticks out
+/// depends on the math font, so the first margin that keeps the border clear
+/// wins — on Windows the usual 1pt is enough, on Linux the fallback math font
+/// needs more.
+const FORMULA_MARGIN_PT_LADDER: &[f64] = &[1.0, 2.0, 4.0, 8.0, 16.0];
+
+/// Does any ink touch the outermost pixel ring of the rendered formula?
+///
+/// A formula whose ink reaches the border is clipped by the page edge.
+fn formula_ink_touches_border(rendered: &RenderedFormula) -> bool {
+    let Ok(decoded) = image::load_from_memory(&rendered.png) else {
+        // Cannot tell: assume it is fine rather than re-render forever.
+        return false;
+    };
+    let rgba = decoded.to_rgba8();
+    let (width, height) = rgba.dimensions();
+    if width < 2 || height < 2 {
+        return false;
+    }
+    for x in 0..width {
+        if rgba.get_pixel(x, 0)[3] != 0 || rgba.get_pixel(x, height - 1)[3] != 0 {
+            return true;
+        }
+    }
+    for y in 0..height {
+        if rgba.get_pixel(0, y)[3] != 0 || rgba.get_pixel(width - 1, y)[3] != 0 {
+            return true;
+        }
+    }
+    false
+}
 
 /// A compile failure with Typst's diagnostics resolved to `file:line:col`.
 /// [`Renderer::render_formula`] reports a formula's problems — LaTeX mitex
@@ -610,9 +668,11 @@ impl Renderer {
     ///
     /// The conversion is the one slides use (`math::convert_formula`: sentinel
     /// characters stripped, then mitex), and the formula is `eval`ed onto a page
-    /// that hugs its ink plus a 1pt margin — so superscripts, fraction
+    /// that hugs its ink plus a margin — so superscripts, fraction
     /// denominators and the limits of sums and integrals are never clipped — and
-    /// rasterized at `pixel_per_pt` = [`FORMULA_PIXEL_PER_PT`]. A formula mitex
+    /// rasterized at `pixel_per_pt` = [`FORMULA_PIXEL_PER_PT`]. The margin grows
+    /// until the ink keeps clear of the page edge (see
+    /// [`FORMULA_MARGIN_PT_LADDER`]). A formula mitex
     /// cannot convert, or one Typst rejects, comes back as `Err` with the reason
     /// — the caller shows the source text instead. Formula problems never touch
     /// other formulas or the deck export.
@@ -641,17 +701,60 @@ impl Renderer {
             diagnostics: vec![format!("convert LaTeX {:?}: {err}", latex.trim())],
         })?;
         let [r, g, b] = color;
+        let size_pt = if size_pt.is_finite() {
+            size_pt.clamp(MIN_FORMULA_SIZE_PT, MAX_FORMULA_SIZE_PT)
+        } else {
+            MIN_FORMULA_SIZE_PT
+        };
+        let body_fonts = self.installed_fonts(fonts).body;
+        let math_fonts = self.installed_math_fonts(&fonts.math);
+        // The page hugs the formula, so the margin is the only slack between the
+        // content box and the page edge. Ink outside the content box (a
+        // superscript taller than the line box) is cut off at the page edge, and
+        // how far it sticks out depends on the math font — Cambria Math on
+        // Windows fits in 1pt, the fallback on Linux does not. So render with
+        // the usual margin first and retry with a bigger one while ink still
+        // touches the border.
+        let mut last: Option<RenderedFormula> = None;
+        for &margin_pt in FORMULA_MARGIN_PT_LADDER {
+            let rendered = self.render_formula_page(
+                &source,
+                display,
+                format!("#{r:02x}{g:02x}{b:02x}"),
+                size_pt,
+                &body_fonts,
+                &math_fonts,
+                margin_pt,
+            )?;
+            if !formula_ink_touches_border(&rendered) {
+                return Ok(rendered);
+            }
+            last = Some(rendered);
+        }
+        // Every margin still clipped: keep the widest one (the least clipped).
+        Ok(last.expect("the margin ladder is not empty"))
+    }
+
+    /// Lays the formula out on its own page and rasterizes it (`/formula.typ`).
+    #[allow(clippy::too_many_arguments)]
+    fn render_formula_page(
+        &self,
+        source: &str,
+        display: bool,
+        fill: String,
+        size_pt: f64,
+        fonts: &[String],
+        math_fonts: &[String],
+        margin_pt: f64,
+    ) -> Result<RenderedFormula, RenderError> {
         let deck = serde_json::to_vec(&FormulaInput {
-            source: &source,
+            source,
             display,
-            fill: format!("#{r:02x}{g:02x}{b:02x}"),
-            size_pt: if size_pt.is_finite() {
-                size_pt.clamp(MIN_FORMULA_SIZE_PT, MAX_FORMULA_SIZE_PT)
-            } else {
-                MIN_FORMULA_SIZE_PT
-            },
-            fonts: self.installed_fonts(fonts).body,
-            math_fonts: self.installed_math_fonts(&fonts.math),
+            fill,
+            size_pt,
+            fonts: fonts.to_vec(),
+            math_fonts: math_fonts.to_vec(),
+            margin_pt,
         })
         .map_err(|err| RenderError {
             diagnostics: vec![format!("serialize formula: {err}")],

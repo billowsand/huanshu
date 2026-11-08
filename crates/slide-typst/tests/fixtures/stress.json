@@ -18,7 +18,7 @@
     "cards": [
       {
         "title": "卡片 1",
-        "tone": "blue",
+        "tone": "amber",
         "icon": "i-carbon:data-base",
         "subtitle": "副标题 1",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；<em>强调</em>&amp;实体",
@@ -36,7 +36,7 @@
       },
       {
         "title": "卡片 2",
-        "tone": "green",
+        "tone": "amber",
         "icon": "i-carbon:chart-relationship",
         "subtitle": "副标题 2",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；<em>强调</em>&amp;实体",
@@ -54,7 +54,7 @@
       },
       {
         "title": "卡片 3",
-        "tone": "purple",
+        "tone": "blue",
         "icon": "i-carbon:view",
         "subtitle": "副标题 3",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；<em>强调</em>&amp;实体",
@@ -72,7 +72,7 @@
       },
       {
         "title": "卡片 4",
-        "tone": "red",
+        "tone": "amber",
         "icon": "i-carbon:warning-alt",
         "subtitle": "副标题 4",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；<em>强调</em>&amp;实体",
@@ -90,7 +90,7 @@
       },
       {
         "title": "卡片 5",
-        "tone": "teal",
+        "tone": "green",
         "icon": "i-carbon:idea",
         "subtitle": "副标题 5",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；<em>强调</em>&amp;实体",
@@ -138,13 +138,13 @@
         "title": "步骤 1 这是一段刻意写得很长的说",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；",
         "icon": "i-carbon:folder-details",
-        "tone": "blue"
+        "tone": "amber"
       },
       {
         "title": "步骤 2 这是一段刻意写得很长的说",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；",
         "icon": "i-carbon:folder-details",
-        "tone": "green"
+        "tone": "amber"
       },
       {
         "title": "步骤 3 这是一段刻意写得很长的说",
@@ -156,19 +156,19 @@
         "title": "步骤 4 这是一段刻意写得很长的说",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；",
         "icon": "i-carbon:folder-details",
-        "tone": "red"
+        "tone": "amber"
       },
       {
         "title": "步骤 5 这是一段刻意写得很长的说",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；",
         "icon": "i-carbon:folder-details",
-        "tone": "indigo"
+        "tone": "blue"
       },
       {
         "title": "步骤 6 这是一段刻意写得很长的说",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；",
         "icon": "i-carbon:folder-details",
-        "tone": "teal"
+        "tone": "green"
       }
     ]
   },
@@ -183,13 +183,13 @@
         "title": "步骤 1",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；",
         "icon": "i-carbon:checkmark",
-        "tone": "blue"
+        "tone": "amber"
       },
       {
         "title": "步骤 2",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；",
         "icon": "i-carbon:checkmark",
-        "tone": "green"
+        "tone": "amber"
       },
       {
         "title": "步骤 3",
@@ -201,13 +201,13 @@
         "title": "步骤 4",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；",
         "icon": "i-carbon:checkmark",
-        "tone": "red"
+        "tone": "amber"
       },
       {
         "title": "步骤 5",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；",
         "icon": "i-carbon:checkmark",
-        "tone": "teal"
+        "tone": "green"
       }
     ]
   },
@@ -221,7 +221,7 @@
       "mode": "versus",
       "left": {
         "title": "左侧 这是一段刻意写得很长的说明文字，用来检验",
-        "tone": "blue",
+        "tone": "amber",
         "icon": "i-carbon:thumbs-up",
         "items": [
           {
@@ -297,7 +297,7 @@
         {
           "key": "strengths",
           "title": "Strengths",
-          "tone": "green",
+          "tone": "amber",
           "icon": "i-carbon:idea",
           "items": [
             "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；",
@@ -311,7 +311,7 @@
         {
           "key": "opportunities",
           "title": "Opportunities",
-          "tone": "blue",
+          "tone": "amber",
           "icon": "i-carbon:idea",
           "items": [
             "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；",
@@ -325,7 +325,7 @@
         {
           "key": "weaknesses",
           "title": "Weaknesses",
-          "tone": "red",
+          "tone": "amber",
           "icon": "i-carbon:idea",
           "items": [
             "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；",
@@ -352,7 +352,7 @@
         "title": "面板 default",
         "kind": "steps",
         "icon": "i-carbon:idea",
-        "tone": "green",
+        "tone": "amber",
         "body": "侧栏内容非常多时应该整体缩小字号，而不是溢出到画布外面。侧栏内容非常多时应该整体缩小字号，而不是溢出到画布外面。",
         "items": [
           "侧栏内容非常多时应该整体缩小字号，而不是溢出到画布外面。",
@@ -368,7 +368,7 @@
         "title": "面板 flow",
         "kind": "steps",
         "icon": "i-carbon:idea",
-        "tone": "green",
+        "tone": "amber",
         "body": "侧栏内容非常多时应该整体缩小字号，而不是溢出到画布外面。侧栏内容非常多时应该整体缩小字号，而不是溢出到画布外面。",
         "items": [
           "侧栏内容非常多时应该整体缩小字号，而不是溢出到画布外面。",
@@ -384,7 +384,7 @@
         "title": "面板 matrix",
         "kind": "steps",
         "icon": "i-carbon:idea",
-        "tone": "green",
+        "tone": "amber",
         "body": "侧栏内容非常多时应该整体缩小字号，而不是溢出到画布外面。侧栏内容非常多时应该整体缩小字号，而不是溢出到画布外面。",
         "items": [
           "侧栏内容非常多时应该整体缩小字号，而不是溢出到画布外面。",
@@ -414,13 +414,13 @@
     "cards": [
       {
         "title": "子主题 1：这是一段刻意写得很长的说明文字，",
-        "tone": "blue",
+        "tone": "amber",
         "icon": "i-carbon:data-structured",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；"
       },
       {
         "title": "子主题 2：这是一段刻意写得很长的说明文字，",
-        "tone": "green",
+        "tone": "amber",
         "icon": "i-carbon:grid",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；"
       },
@@ -432,19 +432,19 @@
       },
       {
         "title": "子主题 4：这是一段刻意写得很长的说明文字，",
-        "tone": "red",
+        "tone": "amber",
         "icon": "i-carbon:compare",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；"
       },
       {
         "title": "子主题 5：这是一段刻意写得很长的说明文字，",
-        "tone": "teal",
+        "tone": "green",
         "icon": "i-carbon:idea",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；"
       },
       {
         "title": "子主题 6：这是一段刻意写得很长的说明文字，",
-        "tone": "purple",
+        "tone": "blue",
         "icon": "i-carbon:tool-kit",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；"
       }
@@ -457,7 +457,7 @@
     "cards": [
       {
         "title": "子主题 1",
-        "tone": "blue",
+        "tone": "amber",
         "icon": "i-carbon:data-structured",
         "items": [
           "这是一段刻意写得很长的说明文字，用来检验",
@@ -467,7 +467,7 @@
       },
       {
         "title": "子主题 2",
-        "tone": "green",
+        "tone": "amber",
         "icon": "i-carbon:grid",
         "items": [
           "这是一段刻意写得很长的说明文字，用来检验",
@@ -487,7 +487,7 @@
       },
       {
         "title": "子主题 4",
-        "tone": "red",
+        "tone": "amber",
         "icon": "i-carbon:compare",
         "items": [
           "这是一段刻意写得很长的说明文字，用来检验",
@@ -497,7 +497,7 @@
       },
       {
         "title": "子主题 5",
-        "tone": "teal",
+        "tone": "green",
         "icon": "i-carbon:idea",
         "items": [
           "这是一段刻意写得很长的说明文字，用来检验",
@@ -516,7 +516,7 @@
     "cards": [
       {
         "title": "问题 1：这是一段刻意写得很长",
-        "tone": "blue",
+        "tone": "amber",
         "icon": "i-carbon:data-structured",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；",
         "items": [
@@ -530,7 +530,7 @@
       },
       {
         "title": "问题 2：这是一段刻意写得很长",
-        "tone": "green",
+        "tone": "amber",
         "icon": "i-carbon:grid",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；",
         "items": [
@@ -566,7 +566,7 @@
     "cards": [
       {
         "title": "问题 1",
-        "tone": "blue",
+        "tone": "amber",
         "icon": "i-carbon:data-structured",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；",
         "items": [
@@ -576,7 +576,7 @@
       },
       {
         "title": "问题 2",
-        "tone": "green",
+        "tone": "amber",
         "icon": "i-carbon:grid",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；",
         "items": [
@@ -596,7 +596,7 @@
       },
       {
         "title": "问题 4",
-        "tone": "red",
+        "tone": "amber",
         "icon": "i-carbon:compare",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；",
         "items": [
@@ -606,7 +606,7 @@
       },
       {
         "title": "问题 5",
-        "tone": "teal",
+        "tone": "green",
         "icon": "i-carbon:idea",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；",
         "items": [
@@ -616,7 +616,7 @@
       },
       {
         "title": "问题 6",
-        "tone": "purple",
+        "tone": "blue",
         "icon": "i-carbon:tool-kit",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；",
         "items": [
@@ -680,14 +680,14 @@
         "date": "2026-01-01",
         "title": "事件 1",
         "body": "这是一段刻意写得很长的说明文字，用来检验",
-        "tone": "blue",
+        "tone": "amber",
         "icon": "i-carbon:time"
       },
       {
         "date": "2026-02-01",
         "title": "事件 2",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超",
-        "tone": "green",
+        "tone": "amber",
         "icon": "i-carbon:time"
       },
       {
@@ -701,28 +701,28 @@
         "date": "2026-04-01",
         "title": "事件 4",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号",
-        "tone": "red",
+        "tone": "amber",
         "icon": "i-carbon:time"
       },
       {
         "date": "2026-05-01",
         "title": "事件 5",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到",
-        "tone": "teal",
+        "tone": "green",
         "icon": "i-carbon:time"
       },
       {
         "date": "2026-06-01",
         "title": "事件 6",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；",
-        "tone": "purple",
+        "tone": "blue",
         "icon": "i-carbon:time"
       },
       {
         "date": "2026-07-01",
         "title": "事件 7",
         "body": "这是一段刻意写得很长的说明文字，用来检验版式在内容超出预算时能否自动收缩字号而不是溢出到下一页；",
-        "tone": "red",
+        "tone": "amber",
         "icon": "i-carbon:time"
       }
     ]
@@ -740,7 +740,7 @@
         "title": "阶段标题 1",
         "subtitle": "阶段说明阶段说明阶段说明",
         "icon": "i-carbon:flow",
-        "tone": "blue",
+        "tone": "amber",
         "steps": [
           {
             "label": "步骤 1",
@@ -770,7 +770,7 @@
         "title": "阶段标题 2",
         "subtitle": "阶段说明阶段说明阶段说明",
         "icon": "i-carbon:flow",
-        "tone": "green",
+        "tone": "amber",
         "steps": [
           {
             "label": "步骤 1",
@@ -830,7 +830,7 @@
         "title": "阶段标题 4",
         "subtitle": "阶段说明阶段说明阶段说明",
         "icon": "i-carbon:flow",
-        "tone": "red",
+        "tone": "amber",
         "steps": [
           {
             "label": "步骤 1",
@@ -899,7 +899,7 @@
       {
         "title": "第 1 层：较长的层级名称",
         "meta": "说明写成了一整句长话，比标题长得多，标题不能被挤成一字一行，说明本身应当换行。",
-        "tone": "red"
+        "tone": "amber"
       },
       {
         "title": "第 2 层：较长的层级名称",
@@ -909,22 +909,22 @@
       {
         "title": "第 3 层：较长的层级名称",
         "meta": "Meta Component Name",
-        "tone": "green"
+        "tone": "amber"
       },
       {
         "title": "第 4 层：较长的层级名称",
         "meta": "Meta Component Name",
-        "tone": "blue"
+        "tone": "amber"
       },
       {
         "title": "第 5 层：较长的层级名称",
         "meta": "Meta Component Name",
-        "tone": "purple"
+        "tone": "blue"
       },
       {
         "title": "第 6 层：较长的层级名称",
         "meta": "Meta Component Name",
-        "tone": "teal"
+        "tone": "green"
       }
     ],
     "layers_title": "六层结构",
@@ -1034,14 +1034,14 @@
     "cards": [
       {
         "title": "成果 1",
-        "tone": "blue",
+        "tone": "amber",
         "icon": "i-carbon:checkmark-filled",
         "body": "这一段说明故意写得很长，用来检验卡片在多行正文下是否仍然对齐、是否会被裁切或挤出页面，同时观察行距和字号的自动收缩是否平滑。",
         "tag": "阶段成果"
       },
       {
         "title": "成果 2",
-        "tone": "green",
+        "tone": "amber",
         "icon": "i-carbon:checkmark-filled",
         "body": "这一段说明故意写得很长，用来检验卡片在多行正文下是否仍然对齐、是否会被裁切或挤出页面，同时观察行距和字号的自动收缩是否平滑。",
         "tag": "阶段成果"
@@ -1055,14 +1055,14 @@
       },
       {
         "title": "成果 4",
-        "tone": "red",
+        "tone": "amber",
         "icon": "i-carbon:checkmark-filled",
         "body": "这一段说明故意写得很长，用来检验卡片在多行正文下是否仍然对齐、是否会被裁切或挤出页面，同时观察行距和字号的自动收缩是否平滑。",
         "tag": "阶段成果"
       },
       {
         "title": "成果 5",
-        "tone": "neutral",
+        "tone": "amber",
         "icon": "i-carbon:checkmark-filled",
         "body": "这一段说明故意写得很长，用来检验卡片在多行正文下是否仍然对齐、是否会被裁切或挤出页面，同时观察行距和字号的自动收缩是否平滑。",
         "tag": "阶段成果"
@@ -1081,13 +1081,13 @@
         "title": "支撑点 1",
         "desc": "每个支撑点都带一段两三行的描述文字。",
         "icon": "i-carbon:app",
-        "tone": "blue"
+        "tone": "amber"
       },
       {
         "title": "支撑点 2",
         "desc": "每个支撑点都带一段两三行的描述文字。",
         "icon": "i-carbon:app",
-        "tone": "green"
+        "tone": "amber"
       },
       {
         "title": "支撑点 3",
@@ -1099,19 +1099,19 @@
         "title": "支撑点 4",
         "desc": "每个支撑点都带一段两三行的描述文字。",
         "icon": "i-carbon:app",
-        "tone": "red"
+        "tone": "amber"
       },
       {
         "title": "支撑点 5",
         "desc": "每个支撑点都带一段两三行的描述文字。",
         "icon": "i-carbon:app",
-        "tone": "blue"
+        "tone": "amber"
       },
       {
         "title": "支撑点 6",
         "desc": "每个支撑点都带一段两三行的描述文字。",
         "icon": "i-carbon:app",
-        "tone": "green"
+        "tone": "amber"
       }
     ]
   }

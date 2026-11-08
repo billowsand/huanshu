@@ -97,10 +97,44 @@ pub fn has_family(name: &str) -> bool {
     }
 }
 
+/// 本机是否装有名为 `name` 的字体家族，任一本地化名都算（`SimSun` 与 `宋体` 是同一家族）。
+///
+/// macOS / Linux 走 fontdb——与 Typst 扫系统字体是同一个库，所以「装了没有」的判断
+/// 与幻灯片里能不能渲染出来一致。数据库只装载一次（扫一遍系统字体约 0.2 秒），
+/// 之后每次查询都是内存里的字符串比较。
+#[cfg(not(windows))]
+pub fn has_family(name: &str) -> bool {
+    let name = name.trim();
+    if name.is_empty() {
+        return false;
+    }
+    let Ok(db) = system_font_db().lock() else {
+        return false;
+    };
+    let found = db.faces().any(|face| {
+        face.families
+            .iter()
+            .any(|(family, _)| family.eq_ignore_ascii_case(name))
+    });
+    found
+}
+
+/// 进程内缓存的系统字体库（`fontdb` 扫盘一次，之后复用）。
+#[cfg(not(windows))]
+fn system_font_db() -> &'static std::sync::Mutex<fontdb::Database> {
+    static DB: std::sync::OnceLock<std::sync::Mutex<fontdb::Database>> = std::sync::OnceLock::new();
+    DB.get_or_init(|| {
+        let mut db = fontdb::Database::new();
+        db.load_system_fonts();
+        std::sync::Mutex::new(db)
+    })
+}
+
 #[cfg(not(windows))]
 pub fn enumerate_system_fonts() -> Result<Vec<SystemFont>, String> {
-    let mut db = fontdb::Database::new();
-    db.load_system_fonts();
+    let db = system_font_db()
+        .lock()
+        .map_err(|_| "读取系统字体失败：字体库锁已损坏".to_string())?;
     // 一个家族有多个字面（常规、粗体……），按英文名归并，各字面的本地化名合在一起。
     let mut families: std::collections::BTreeMap<String, Vec<(String, String)>> =
         std::collections::BTreeMap::new();

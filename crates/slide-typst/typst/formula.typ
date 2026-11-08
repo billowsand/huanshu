@@ -12,9 +12,11 @@
 
 #let spec = json("deck.json")
 
-// `auto` page and `fill: none`: the page hugs the formula plus the 1pt margin
-// around it, and the raster comes out with a transparent background.
-#set page(width: auto, height: auto, margin: 1pt, fill: none)
+// `auto` page and `fill: none`: the page hugs the formula plus the margin
+// around it (`margin_pt` comes from Rust, which retries with a bigger margin
+// when the ink still reaches the border), and the raster comes out with a
+// transparent background.
+#set page(width: auto, height: auto, margin: spec.margin_pt * 1pt, fill: none)
 // Math scales with the text size, so `size_pt` is the formula's font size.
 // The `bounds` edges make the line box follow the glyphs' ink: with Typst's
 // default cap-height/baseline edges an auto-sized page comes out shorter than

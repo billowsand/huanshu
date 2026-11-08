@@ -102,6 +102,16 @@ fn fixture(relative: &str) -> Result<Vec<Value>> {
     serde_json::from_str(&raw).with_context(|| format!("parse {}", path.display()))
 }
 
+/// 只留下契约校验通过的页：渲染 fixture 里混着故意画不出来的页（未知图表类型、缺列、
+/// 非数字），它们进不了数据库（入库前会被契约拒绝），演示项目只留合法的那些。
+fn only_valid_slides(slides: Vec<Value>) -> Vec<Value> {
+    let schema = huanshu_core::editor_schema::editor_schema();
+    slides
+        .into_iter()
+        .filter(|slide| huanshu_core::slide_edit::semantic_errors(&schema, slide).is_empty())
+        .collect()
+}
+
 async fn seed_all(paths: StoragePaths) -> Result<()> {
     // 让本进程自己就落在沙箱里：`AppState::load()` 读 `HUANSHU_HOME`。
     let home = paths
@@ -120,6 +130,9 @@ async fn seed_all(paths: StoragePaths) -> Result<()> {
     let charts = fixture("crates/slide-typst/tests/fixtures/charts.json")?;
     let chart_edges = fixture("crates/slide-typst/tests/fixtures/charts-edge.json")?;
     let stress = fixture("crates/slide-typst/tests/fixtures/stress.json")?;
+    // 渲染 fixture 里有几页是**故意画不出来**的（未知图表类型、缺列、非数字），
+    // 它们进不了数据库：入库前的契约校验会拒绝。演示项目只用合法的那些页。
+    let chart_edges = only_valid_slides(chart_edges);
 
     // 图片项目要先建出来，素材才有地方放。
     let images_id = projects::create_project(
