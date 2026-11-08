@@ -820,6 +820,20 @@ fontconfig、xdg-desktop-portal（rfd 的文件面板）、noto-fonts-cjk（默�
 - **文件对话框**：`rfd` 的 `AsyncFileDialog` 在 Linux 走 XDG portal（依赖 `xdg-desktop-portal`）。
 - **数据目录**：不设 `HUANSHU_HOME` 时是 `~/.local/share/auto-slidev-studio`（数据）与
   `~/.config/auto-slidev-studio/bootstrap.json`（引导文件），与 Windows 的 `%LOCALAPPDATA%` 同构。
+- **标题栏（自绘）**：`window_control_area` 在 Linux 后端是空实现，最小化 / 最大化 / 关闭在
+  `widgets::title_bar` 里自己接 `on_mouse_down`（`prevent_default` + `stop_propagation`）与
+  `on_click`（`minimize_window` / `zoom_window` / `remove_window`）；只有合成器声明支持的按钮才显示
+  （Hyprland 不支持最小化，`window.window_controls()` 为假时隐藏）。拖窗仍走标题栏的
+  `should_move` + `start_window_move`；标题栏里要接收点击的元素（正中文稿名）必须在 mouse down 时
+  `stop_propagation`，否则移动几个像素就被当成拖窗。
+- **跟随 Omarchy 主题**（`apps/huanshu-native/src/theme/system.rs`）：读
+  `$XDG_STATE_HOME/omarchy/current/theme/colors.toml` 与同级的 `theme.name`（旧版回落到
+  `~/.config/omarchy/current/`），把 Omarchy 的 background / panels / foreground / accent / ANSI 色
+  映射成 `StudioColors` 与编辑器高亮；`theme::watch_system_theme` 每 800ms 轮询一次，主题一换就重新配色。
+  设置页「外观与字体」的开关写 `app_settings.app_follow_system_theme`（Linux 默认开，其余平台默认关；
+  数据库读失败时也按平台默认）。它**只改外壳配色与编辑器**——`Studio.theme` 仍是用户选的内置主题，
+  幻灯片、缩略图、PDF / Typst 工程导出继续用那个主题，版式分支（terminal / editorial / 便签）也不变。
+  不是 Omarchy（读不到 colors.toml）时静默退回内置配色。
 
 
 <!-- code-review-graph MCP tools -->

@@ -108,3 +108,28 @@ pub fn set_app_theme(state: &SharedState, theme: &str) -> Result<()> {
 
 /// `app_settings` 表里存主题的键。
 const APP_THEME_KEY: &str = "app_theme";
+
+/// 配色是否跟随系统（Omarchy）主题。默认 Linux 为真，其余平台为假。
+///
+/// 这只影响**外壳配色**；幻灯片主题仍是 [`get_app_theme`] 返回的内置主题。
+pub fn get_follow_system_theme(state: &SharedState) -> Result<bool> {
+    let state = state.lock().unwrap();
+    let db = state.db.lock().unwrap();
+    let stored = db::get_app_setting(&*db, FOLLOW_SYSTEM_KEY).map_err(|e| e.to_string())?;
+    Ok(match stored.as_deref() {
+        Some("1") | Some("true") => true,
+        Some("0") | Some("false") => false,
+        _ => cfg!(target_os = "linux"),
+    })
+}
+
+/// 保存「跟随系统主题」偏好。
+pub fn set_follow_system_theme(state: &SharedState, follow: bool) -> Result<()> {
+    let state = state.lock().unwrap();
+    let db = state.db.lock().unwrap();
+    db::set_app_setting(&*db, FOLLOW_SYSTEM_KEY, if follow { "1" } else { "0" })
+        .map_err(|e| e.to_string())
+}
+
+/// `app_settings` 表里存「跟随系统主题」的键。
+const FOLLOW_SYSTEM_KEY: &str = "app_follow_system_theme";

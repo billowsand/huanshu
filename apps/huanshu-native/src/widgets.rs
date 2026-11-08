@@ -141,6 +141,13 @@ pub fn title_bar(
             colors.text.opacity(0.08),
         ),
     };
+    // Linux / Wayland 的窗口是客户端装饰（CSD）：`window_control_area` 在那边是空实现，
+    // 最小化 / 最大化 / 关闭必须自己接点击（GPUI Kit 的 `ControlIcon` 也是这么做的）。
+    // Omarchy（Hyprland）上窗口管理器不画标题栏，标题栏始终由本应用绘制，所以按钮一律显示；
+    // 只有合成器声明不支持某个动作时才隐藏那个按钮（tiling 窗口管理器常常没有「最小化」）。
+    let linux = cfg!(target_os = "linux");
+    let show_window_buttons = !is_macos;
+    let controls = window.window_controls();
     let button = |id: &'static str, icon: IconName, area: WindowControlArea, close: bool| {
         div()
             .id(id)
@@ -158,7 +165,22 @@ pub fn title_bar(
                     style.bg(hover)
                 }
             })
-            .window_control_area(area)
+            // Windows：整条栏是 `HTCAPTION`，点击命中由系统处理，这里不能再接 `on_click`。
+            .when(!linux, |button| button.window_control_area(area))
+            .when(linux, |button| {
+                button
+                    // 别让按下冒泡到标题栏的拖窗状态机，否则点按钮会顺手拖窗口。
+                    .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    })
+                    .on_click(move |_, window, _| match area {
+                        WindowControlArea::Min => window.minimize_window(),
+                        WindowControlArea::Max => window.zoom_window(),
+                        WindowControlArea::Close => window.remove_window(),
+                        WindowControlArea::Drag => {}
+                    })
+            })
             .child(Icon::new(icon).small())
     };
     div()
@@ -253,23 +275,28 @@ pub fn title_bar(
                 }),
         )
         // 自绘窗口按钮不进 macOS：红绿灯是系统画的，再画一套既重复又抢点击。
-        .when(!is_macos, |bar| {
-            bar.child(button(
-                "window-min",
-                IconName::WindowMinimize,
-                WindowControlArea::Min,
-                false,
-            ))
-            .child(button(
-                "window-max",
-                if maximized {
-                    IconName::WindowRestore
-                } else {
-                    IconName::WindowMaximize
-                },
-                WindowControlArea::Max,
-                false,
-            ))
+        // Linux 上只画合成器声明支持的那个（tiling 窗口管理器往往不支持最小化）。
+        .when(show_window_buttons, |bar| {
+            bar.when(!linux || controls.minimize, |bar| {
+                bar.child(button(
+                    "window-min",
+                    IconName::WindowMinimize,
+                    WindowControlArea::Min,
+                    false,
+                ))
+            })
+            .when(!linux || controls.maximize, |bar| {
+                bar.child(button(
+                    "window-max",
+                    if maximized {
+                        IconName::WindowRestore
+                    } else {
+                        IconName::WindowMaximize
+                    },
+                    WindowControlArea::Max,
+                    false,
+                ))
+            })
             .child(button(
                 "window-close",
                 IconName::WindowClose,

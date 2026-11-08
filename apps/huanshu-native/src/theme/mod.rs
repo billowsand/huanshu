@@ -9,12 +9,13 @@
 
 pub mod editor;
 pub mod presentation;
+pub mod system;
 pub mod tokens;
 
 pub use editor::{EditorLook, PaperLook};
 
 use gpui_kit::component::{Theme, ThemeMode};
-use gpui_kit::{px, rgba, App, Global, Hsla, SharedString, Window};
+use gpui_kit::{px, rgba, App, AppContext as _, Global, Hsla, SharedString, Window};
 use huanshu_core::themes::{self, AppTheme};
 
 /// 当前主题的外壳配色。字段与 CSS 变量一一对应（`--studio-panel-2` → `panel_2`）。
@@ -75,8 +76,11 @@ impl StudioColors {
 /// 当前主题：id、名称、明暗、配色与界面字体。全局唯一，经 [`apply`] 切换。
 #[derive(Debug, Clone)]
 pub struct Studio {
+    /// 版式与幻灯片用的内置主题（跟随 Omarchy 时它也保持不变）。
     pub theme: AppTheme,
     pub colors: StudioColors,
+    /// 跟随生效时的 Omarchy 主题名（`theme.name` 的 slug）。
+    pub system_name: Option<SharedString>,
     /// 「设置 → 外观与字体」的「界面」字体（原版 `--font-interface`）。
     pub interface_font: SharedString,
     pub fonts: huanshu_core::types::FontSettings,
@@ -89,6 +93,31 @@ pub struct Studio {
 }
 
 impl Global for Studio {}
+
+/// 主题偏好：配色是否跟随 Omarchy。单独放一个全局量，`theme::apply` 不必为它改签名
+/// （它有很多调用方，包括字体预览这种只关心字体的地方）。
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ThemePrefs {
+    pub follow_system: bool,
+}
+
+impl Global for ThemePrefs {}
+
+/// 设置跟随偏好；必须在 [`apply`] 之前调用。
+pub fn set_follow_system(follow: bool, cx: &mut App) {
+    match cx.try_global::<ThemePrefs>() {
+        Some(_) => cx.global_mut::<ThemePrefs>().follow_system = follow,
+        None => cx.set_global(ThemePrefs {
+            follow_system: follow,
+        }),
+    }
+}
+
+/// 当前偏好。
+pub fn follow_system(cx: &App) -> bool {
+    cx.try_global::<ThemePrefs>()
+        .is_some_and(|prefs| prefs.follow_system)
+}
 
 impl Studio {
     /// Terminal chrome is opt-in; the other theme families retain their own layout.
@@ -154,7 +183,17 @@ pub fn apply(
 ) {
     let (theme, _) = themes::theme_or_default(Some(theme_id));
     let theme = *theme;
-    let colors = StudioColors::from_table(tokens::table(theme.id));
+    // 跟随 Omarchy：只换配色与编辑器外观，`theme`（版式、幻灯片、导出）保持用户选的内置主题。
+    // 系统主题读不到时（不是 Omarchy / 文件被删）静默退回内置配色。
+    let follow = follow_system(cx);
+    let system = if follow { system::current() } else { None };
+    let dark = system
+        .as_ref()
+        .map_or(theme.tone.is_dark(), |palette| palette.dark);
+    let colors = match &system {
+        Some(palette) => palette.colors(),
+        None => StudioColors::from_table(tokens::table(theme.id)),
+    };
     let mut fonts = fonts.cloned().unwrap_or_default();
     fonts.normalize();
     let installed = cx.text_system().all_font_names();
@@ -180,7 +219,7 @@ pub fn apply(
     );
 
     Theme::change(
-        if theme.tone.is_dark() {
+        if dark {
             ThemeMode::Dark
         } else {
             ThemeMode::Light
@@ -188,7 +227,17 @@ pub fn apply(
         window,
         cx,
     );
-    let (mut editor, paper) = editor::look(theme.id);
+    let (mut editor, paper, highlight) = match &system {
+        Some(palette) => {
+            let (editor, highlight) = editor::system_look(palette);
+            (editor, None, highlight)
+        }
+        None => {
+            let (editor, paper) = editor::look(theme.id);
+            let highlight = editor::highlight_theme(theme.id, theme.tone.is_dark());
+            (editor, paper, highlight)
+        }
+    };
     editor.font = Some(editor_font);
     let kit = Theme::global_mut(cx);
     kit.font_family = font.clone();
@@ -284,11 +333,15 @@ pub fn apply(
     kit.tokens = gpui_kit::component::ThemeTokens::from(&kit.colors);
     // 编辑器的底色、当前行、行号栏与语法高亮：不设就是 GPUI Kit 的默认主题（白底蓝标题）。
     // 必须在 `Theme::change` 之后写，它会把高亮主题重置成默认的明 / 暗。
-    kit.highlight_theme = editor::highlight_theme(theme.id, theme.tone.is_dark());
+    kit.highlight_theme = highlight;
 
+    let system_name = system
+        .as_ref()
+        .map(|palette| SharedString::from(palette.slug.clone()));
     cx.set_global(Studio {
         theme,
         colors,
+        system_name,
         interface_font: font,
         body_font,
         fonts,
@@ -300,3 +353,44 @@ pub fn apply(
     Theme::sync_base(cx);
     cx.refresh_windows();
 }
+
+/// 用当前选择与当前字体重新算一遍配色（系统主题变了、或开关刚切换时）。
+pub fn reapply(cx: &mut App) {
+    let theme_id = cx.studio().theme.id.to_string();
+    let fonts = cx.studio().fonts.clone();
+    apply(&theme_id, Some(&fonts), None, cx);
+}
+
+/// 轮询 Omarchy 的当前主题；变了就在界面线程上重新配色。
+///
+/// 用轮询而不是 inotify：主题目录是整个替换的，`colors.toml` 只是其中一份拷贝，
+/// 轮询一个几十行的小文件（800ms 一次）比维护 watcher 与事件映射简单得多，也不会漏掉
+/// 「先删目录再建」这种原子替换。只在 Linux 上启动；非 Omarchy 时 `system::current()`
+/// 一直是 `None`，循环什么也不做。
+#[cfg(target_os = "linux")]
+pub fn watch_system_theme(cx: &mut App) {
+    use std::time::Duration;
+
+    cx.spawn(async move |cx| {
+        let mut last = cx.background_spawn(async { system::current() }).await;
+        loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(800))
+                .await;
+            let current = cx.background_spawn(async { system::current() }).await;
+            if current == last {
+                continue;
+            }
+            last = current;
+            cx.update(|cx| {
+                if follow_system(cx) {
+                    reapply(cx);
+                }
+            });
+        }
+    })
+    .detach();
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn watch_system_theme(_cx: &mut App) {}

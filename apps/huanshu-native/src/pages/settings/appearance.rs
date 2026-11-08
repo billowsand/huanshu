@@ -5,6 +5,7 @@
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable as _, Sizable as _, WindowExt as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{
@@ -451,6 +452,53 @@ impl SettingsPage {
 
         let preview = self.font_preview_card(cx);
 
+        // 只有真的装了 Omarchy 才显示这个开关；其它 Linux / Windows / macOS 没有系统配色可跟。
+        let follow_row = crate::theme::system::available().then(|| {
+            let system_name = cx
+                .studio()
+                .system_name
+                .clone()
+                .unwrap_or_else(|| SharedString::from("Omarchy"));
+            let description = if self.draft_follow_system {
+                format!(
+                    "外壳配色随系统主题「{system_name}」即时变化；幻灯片与版式仍用所选内置主题。"
+                )
+            } else {
+                "关闭时使用所选内置主题自带的配色。".to_string()
+            };
+            div()
+                .id("follow-omarchy-row")
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(10.0))
+                .cursor_pointer()
+                .on_click(cx.listener(|page, _event, window, cx| {
+                    let next = !page.draft_follow_system;
+                    page.preview_follow_system(next, window, cx);
+                }))
+                .child(
+                    Switch::new("follow-omarchy-theme")
+                        .checked(self.draft_follow_system)
+                        .on_change(cx.listener(|page, checked: &bool, window, cx| {
+                            page.preview_follow_system(*checked, window, cx);
+                        })),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(1.0))
+                        .child(div().text_size(px(13.0)).child("配色跟随 Omarchy 主题"))
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(c.muted)
+                                .child(description),
+                        ),
+                )
+        });
+
         div()
             .flex()
             .flex_col()
@@ -474,6 +522,7 @@ impl SettingsPage {
                                     .child("点击即可预览，保存后生效"),
                             ),
                     )
+                    .when_some(follow_row, |section, row| section.child(row))
                     .child(
                         div()
                             .flex()

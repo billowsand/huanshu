@@ -69,7 +69,14 @@ fn main() {
                 None => current.id.to_string(),
             };
             let font = shell::font_settings(&shared);
+            // 外壳配色是否跟随 Omarchy 系统主题（默认开启；非 Omarchy 时读不到系统主题，
+            // 自动退回内置配色）。必须在 `theme::apply` 之前写进全局量。
+            let follow_system = huanshu_core::services::settings::get_follow_system_theme(&shared)
+                .unwrap_or(cfg!(target_os = "linux"));
+            theme::set_follow_system(follow_system, cx);
             theme::apply(&theme_id, Some(&font), None, cx);
+            // 系统主题变了就把外壳重新配色（轮询，见 `theme::watch_system_theme`）。
+            theme::watch_system_theme(cx);
 
             // 预热渲染器：扫描系统字体约 0.5 秒，不该由第一张图来付。
             cx.background_spawn(async move {

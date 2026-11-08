@@ -77,6 +77,9 @@ pub struct SettingsPage {
     /// 已保存的主题与正在预览的主题（原版「点击即可预览，保存后生效」）。
     saved_theme: String,
     draft_theme: String,
+    /// 外壳配色是否跟随 Omarchy 系统主题（偏好；只在 Linux / Omarchy 上显示）。
+    saved_follow_system: bool,
+    draft_follow_system: bool,
     saving: bool,
     save_error: Option<String>,
     just_saved: bool,
@@ -130,6 +133,8 @@ impl SettingsPage {
         let shared = handle.shared();
         let saved =
             settings::get_app_theme(shared).unwrap_or_else(|_| cx.studio().theme.id.to_string());
+        let saved_follow_system =
+            settings::get_follow_system_theme(shared).unwrap_or(cfg!(target_os = "linux"));
         // 读失败不再静默回落默认值：记下原因，页面进失败态（提示 + 重新加载，不许保存）。
         // 失败时表单先按默认值建出来，反正那一态没有任何分区会渲染。
         let (llm, app_settings, load_error) = match read_settings(shared) {
@@ -224,6 +229,8 @@ impl SettingsPage {
             tab,
             draft_theme: saved.clone(),
             saved_theme: saved,
+            saved_follow_system,
+            draft_follow_system: saved_follow_system,
             saving: false,
             save_error: None,
             just_saved: false,
@@ -366,7 +373,7 @@ impl SettingsPage {
     }
 
     fn theme_dirty(&self) -> bool {
-        self.draft_theme != self.saved_theme
+        self.draft_theme != self.saved_theme || self.draft_follow_system != self.saved_follow_system
     }
 
     fn dirty(&self, cx: &gpui_kit::App) -> bool {
@@ -380,6 +387,15 @@ impl SettingsPage {
         // 原版的主题预览（`data-theme`）与字体预览（`--font-interface`）是两条独立的实时通道；
         // `set_theme` 用的是**已保存**的界面字体，这里把草稿补回去，否则换主题会丢掉字体预览。
         theme::apply(id, Some(&self.fonts), Some(window), cx);
+        cx.notify();
+    }
+
+    /// 预览「跟随 Omarchy」开关：立即重新配色（保存与否由保存条决定）。
+    fn preview_follow_system(&mut self, follow: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.draft_follow_system = follow;
+        self.just_saved = false;
+        theme::set_follow_system(follow, cx);
+        theme::apply(&self.draft_theme, Some(&self.fonts), Some(window), cx);
         cx.notify();
     }
 
@@ -463,6 +479,8 @@ impl SettingsPage {
         self.fonts = self.fonts_baseline.clone();
         self.unified = false;
         self.save_error = None;
+        self.draft_follow_system = self.saved_follow_system;
+        theme::set_follow_system(self.saved_follow_system, cx);
         let saved = self.saved_theme.clone();
         self.preview_theme(&saved, window, cx);
         cx.notify();
@@ -529,7 +547,13 @@ impl SettingsPage {
             }
         }
         // 主题：持久化（services::settings::set_app_theme）并立即应用，
-        // 界面字体用刚保存的值。
+        // 界面字体用刚保存的值。「跟随 Omarchy」单独一个键，写失败只记日志：
+        // 配色仍按当前选择生效，下次保存会再写一次。
+        if let Err(error) = settings::set_follow_system_theme(&shared, self.draft_follow_system) {
+            eprintln!("[native] 保存「跟随系统主题」失败：{error}");
+        }
+        theme::set_follow_system(self.draft_follow_system, cx);
+        self.saved_follow_system = self.draft_follow_system;
         self.handle.set_theme(&self.draft_theme, true, window, cx);
         self.saved_theme = self.draft_theme.clone();
         self.saving = false;

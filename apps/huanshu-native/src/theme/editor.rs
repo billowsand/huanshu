@@ -253,6 +253,49 @@ fn hex(value: u32) -> String {
 /// 行号颜色不在这里：编辑器读的是 `Theme.muted_foreground`（外壳的 muted）。
 pub(super) fn highlight_theme(theme_id: &str, dark: bool) -> Arc<HighlightTheme> {
     let t = table(theme_id);
+    highlight_from(&format!("huanshu-{theme_id}"), dark, &t)
+}
+
+/// Omarchy 主题的编辑器外观：语法色取自系统主题的强调色与 ANSI 色，底色透明落在窗口底上。
+pub(super) fn system_look(
+    palette: &super::system::OmarchyPalette,
+) -> (EditorLook, Arc<HighlightTheme>) {
+    let t = EditorTable {
+        background: None,
+        foreground: palette.foreground,
+        gutter: with_alpha(palette.foreground, 0x08),
+        active_line: with_alpha(palette.foreground, 0x0a),
+        selection: with_alpha(palette.selection, 0x66),
+        syntax: SyntaxTable {
+            heading: palette.accent,
+            strong: palette.orange,
+            emphasis: palette.cyan,
+            link: palette.blue,
+            code: palette.green,
+            meta: palette.muted,
+            list: palette.magenta,
+        },
+    };
+    let look = EditorLook {
+        background: None,
+        font: None,
+        text_size: 13.0,
+        line_height: 13.0 * 1.8,
+        rule: None,
+    };
+    let highlight = highlight_from(
+        &format!("huanshu-system-{}", palette.slug),
+        palette.dark,
+        &t,
+    );
+    (look, highlight)
+}
+
+fn with_alpha(color: u32, alpha: u32) -> u32 {
+    (color & 0xffffff00) | alpha
+}
+
+fn highlight_from(name: &str, dark: bool, t: &EditorTable) -> Arc<HighlightTheme> {
     let s = t.syntax;
     let color = |value: u32| serde_json::json!({ "color": hex(value) });
     let editor_background = t.background.unwrap_or(0x00000000);
@@ -261,7 +304,7 @@ pub(super) fn highlight_theme(theme_id: &str, dark: bool) -> Arc<HighlightTheme>
         "editor.foreground": hex(t.foreground),
         "editor.active_line.background": hex(t.active_line),
         "editor.gutter.background": hex(t.gutter),
-        "editor.invisible": hex(t.syntax.meta),
+        "editor.invisible": hex(s.meta),
         "syntax": {
             "title": color(s.heading),
             "emphasis.strong": color(s.strong),
@@ -277,12 +320,12 @@ pub(super) fn highlight_theme(theme_id: &str, dark: bool) -> Arc<HighlightTheme>
         }
     });
     let theme = serde_json::json!({
-        "name": format!("huanshu-{theme_id}"),
+        "name": name,
         "appearance": if dark { "dark" } else { "light" },
         "style": style,
     });
     let parsed: HighlightTheme = serde_json::from_value(theme).unwrap_or_else(|err| {
-        eprintln!("[theme] highlight theme for {theme_id} rejected: {err}");
+        eprintln!("[theme] highlight theme {name} rejected: {err}");
         let fallback = if dark {
             HighlightTheme::default_dark()
         } else {

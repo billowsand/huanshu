@@ -441,6 +441,11 @@ impl WorkflowPage {
                 SharedString::from(format!("{name}（点击改名）"))
             })
             .child(shown)
+            // 标题栏整条是拖窗区（Linux 上是手动的 `start_window_move`）：按在标题上时
+            // 不能把按下冒泡给标题栏，否则移动几像素就被当成拖窗，改名框永远打不开。
+            .on_mouse_down(gpui_kit::MouseButton::Left, |_, _window, cx| {
+                cx.stop_propagation()
+            })
             .on_click(move |_event, window, cx| {
                 page.update(cx, |this, cx| this.start_rename(window, cx));
             })
