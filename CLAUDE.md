@@ -754,6 +754,28 @@ scripts/package-native-macos.sh               # 本机架构；--universal 合�
 - 版本号只有一个来源：`apps/huanshu-native/Cargo.toml`（`CARGO_PKG_VERSION` → exe 版本资源与
   `CFBundleShortVersionString`，`package-native.ps1` 的安装包文件名也读它）。
 
+### Linux 打包（`scripts/package-native-linux.sh`，pacman 包）
+
+```bash
+scripts/package-native-linux.sh               # 产出到 dist-package/
+scripts/package-native-linux.sh /tmp/pkgs     # 产出到指定目录
+```
+
+`cargo build --release -p huanshu-native` → `packaging/arch/PKGBUILD`（makepkg）→
+`dist-package/huanshu-native-<version>-<rel>-x86_64.pkg.tar.zst`（另有 `-debug` 拆分包，可不装）。
+安装：`sudo pacman -U huanshu-native-0.6.1-1-x86_64.pkg.tar.zst`。
+
+包里的东西：`/usr/bin/huanshu-native`、`/usr/share/applications/huanshu-native.desktop`
+（`StartupWMClass=huanshu-native`，与窗口的 app id 一致）、`/usr/share/icons/hicolor/*/apps/`、
+`/usr/share/licenses/huanshu-native/LICENSE`。依赖：Vulkan（GPUI 的 blade）、wayland、libxkbcommon、
+fontconfig、xdg-desktop-portal（rfd 的文件面板）、noto-fonts-cjk（默认中文字体）。
+
+- **PKGBUILD 里必须 `options=('!lto')`**：makepkg 默认给 `CFLAGS` 加 `-flto=auto`，
+  而 sqlite3 / zstd 是 `cc` 编译的静态库，带 GCC LTO 的目标文件交给 `rust-lld` 链接会丢符号
+  （`undefined symbol: sqlite3_*` / `ZSTD_*`），链接直接失败。
+- **PKGBUILD 里不能有 `source()`**：仓库本体不进包，`build()` 里在仓库根跑 `cargo build`。
+  `makepkg --cleanbuild` 会清 `$srcdir`（= PKGBUILD 所在目录），别把别的东西放那儿。
+
 ### 与被删除的 Tauri 版的关系
 
 - 安装目录 `%LOCALAPPDATA%\HuanshuNative`、产品/卸载项「幻述（原生版）」，与旧 Tauri 版
@@ -778,6 +800,26 @@ scripts/package-native-macos.sh               # 本机架构；--universal 合�
 5. 打包前关掉运行中的 huanshu-native（活映像占用，cargo 覆盖失败）；脚本内置 fail-fast 列出 pid。
 6. **真机验证只在沙箱**（`HUANSHU_HOME`）：免安装 exe 与安装版都一样。安装版验收一轮
    「静默装 → 带沙箱启动 → 静默卸 → 查残留」，装/卸各一次就够，别反复。
+7. **从 Windows 拷过来的仓库要先修行尾与权限**：拷贝会把文本文件变成 CRLF、把普通文件变成 755，
+   `git status` 会显示几百个「已修改」（内容其实一样）。修法：文本文件统一转 LF（`.svg` 等也要），
+   再按 `git ls-files -s` 把权限改回 644/755，最后 `git add -u` 刷新索引。
+
+## Linux（Omarchy / Arch）本机适配
+
+原生版在 Linux 上能跑（GPUI Kit 的 `gpui-pre-linux` 后端，Wayland 与 X11 都行），
+下列几处是本机适配时改的：
+
+- **默认字体**（`crates/slide-typst/src/lib.rs`）：Windows 微软雅黑 / macOS 苹方 /
+  **Linux `Noto Sans CJK SC`**（`noto-fonts-cjk`，几乎所有发行版都有）。代码字体
+  `Noto Sans Mono CJK SC` 等；数学字体走 `MATH_FONTS` 链，Typst 自己会回落到内嵌的
+  New Computer Modern Math。界面字体兜底（`platform::UI_FALLBACK_FONT`）Linux 用 `Noto Sans`。
+- **字体「装没装」的判断**（`crates/huanshu-core/src/fonts.rs`）：Windows 走 DirectWrite，
+  macOS / Linux 走 fontdb（进程内缓存一次），任一本地化名都算命中。
+- **窗口 app id**（`apps/huanshu-native/src/main.rs`）：Linux 设 `app_id = "huanshu-native"`
+  并 `set_app_identity`，与 `.desktop` 文件的 `StartupWMClass` 对上，任务栏才有图标、窗口才分组。
+- **文件对话框**：`rfd` 的 `AsyncFileDialog` 在 Linux 走 XDG portal（依赖 `xdg-desktop-portal`）。
+- **数据目录**：不设 `HUANSHU_HOME` 时是 `~/.local/share/auto-slidev-studio`（数据）与
+  `~/.config/auto-slidev-studio/bootstrap.json`（引导文件），与 Windows 的 `%LOCALAPPDATA%` 同构。
 
 
 <!-- code-review-graph MCP tools -->

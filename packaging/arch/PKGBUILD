@@ -1,0 +1,67 @@
+# Arch / Omarchy 的 pacman 包（产出 pkg.tar.zst）。
+#
+# 用法（在仓库根目录）：
+#   scripts/package-native-linux.sh
+#
+# 包里的东西：
+#   /usr/bin/huanshu-native                              应用本体
+#   /usr/share/applications/huanshu-native.desktop       启动器条目（app id 与窗口一致）
+#   /usr/share/icons/hicolor/*/apps/huanshu-native.png    图标
+#   /usr/share/licenses/huanshu-native/LICENSE            许可证
+#
+# 版本号只有一个来源：apps/huanshu-native/Cargo.toml 的 version。
+pkgname=huanshu-native
+pkgver=0.6.1
+pkgrel=1
+pkgdesc='幻述：把一份 Markdown 变成可以直接讲的演示文稿（原生 GPUI 版）'
+arch=('x86_64')
+url='https://github.com/billowsand/huanshu'
+license=('MIT')
+depends=(
+  'vulkan-icd-loader'    # GPUI（blade）用 Vulkan 画界面
+  'wayland'              # Wayland 会话
+  'libxkbcommon'         # 键盘布局
+  'fontconfig'           # 字体枚举与渲染
+  'xdg-desktop-portal'   # rfd 的文件选择面板（导入导出、上传文稿）
+  'noto-fonts-cjk'       # 默认中文字体（Noto Sans CJK SC）
+)
+optdepends=(
+  'texlive-fonts-extra: STIX Two Math 等数学字体'
+  'ttf-jetbrains-mono: 代码字体（JetBrains Mono）'
+)
+provides=('huanshu')
+conflicts=('huanshu-studio')
+# makepkg 默认给 CFLAGS 加 -flto=auto（GCC 的 LTO）。sqlite3 与 zstd 是 cc 编译的静态库，
+# 带 GCC LTO 的目标文件交给 rust-lld 链接会丢符号（undefined symbol: sqlite3_* / ZSTD_*），
+# 所以这里关掉 LTO。
+options=('!lto')
+source=()
+sha256sums=()
+
+# 没有 source() 时 $srcdir 就是本目录；仓库根在它上面两级。
+_repo_root() {
+  cd "$startdir/../.." && pwd
+}
+
+build() {
+  cd "$(_repo_root)"
+  cargo build --release -p huanshu-native
+}
+
+package() {
+  cd "$(_repo_root)"
+  install -Dm755 target/release/huanshu-native "$pkgdir/usr/bin/huanshu-native"
+  install -Dm644 packaging/arch/huanshu-native.desktop \
+    "$pkgdir/usr/share/applications/huanshu-native.desktop"
+  install -Dm644 assets/app-icon/icon.png \
+    "$pkgdir/usr/share/icons/hicolor/512x512/apps/huanshu-native.png"
+  install -Dm644 assets/app-icon/128x128@2x.png \
+    "$pkgdir/usr/share/icons/hicolor/256x256/apps/huanshu-native.png"
+  install -Dm644 assets/app-icon/128x128.png \
+    "$pkgdir/usr/share/icons/hicolor/128x128/apps/huanshu-native.png"
+  install -Dm644 assets/app-icon/64x64.png \
+    "$pkgdir/usr/share/icons/hicolor/64x64/apps/huanshu-native.png"
+  install -Dm644 assets/app-icon/32x32.png \
+    "$pkgdir/usr/share/icons/hicolor/32x32/apps/huanshu-native.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

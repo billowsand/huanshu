@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=幻述
+Name[en]=Huanshu Studio
+Name[zh_CN]=幻述
+Comment=把一份 Markdown 变成可以直接讲的演示文稿
+Comment[en]=Turn a Markdown document into a presentable slide deck
+Exec=huanshu-native %F
+Icon=huanshu-native
+Terminal=false
+Categories=Office;Presentation;
+Keywords=slides;presentation;typst;markdown;AI;
+StartupNotify=true
+# 与窗口的 app id（apps/huanshu-native/src/main.rs 里设的 "huanshu-native"）一致，
+# 任务栏与窗口分组才能把窗口认到这个 .desktop 文件上。
+StartupWMClass=huanshu-native

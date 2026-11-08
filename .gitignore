@@ -8,3 +8,7 @@ output/
 
 # 含个人 API 密钥的临时文件，勿提交
 model_api_test.md.txt
+
+# makepkg 的临时目录（packaging/arch 下的 PKGBUILD 构建产物）
+packaging/arch/pkg/
+packaging/arch/src/
