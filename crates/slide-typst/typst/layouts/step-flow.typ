@@ -155,7 +155,12 @@
 #let render(ctx, slide) = content-page(ctx, slide, footer: slide.at("footer", default: none), (w, h) => {
   let steps = slide.at("steps", default: ())
   if steps.len() == 0 { return }
-  if slide.at("direction", default: "horizontal") == "vertical" {
+  let vertical-direction = slide.at("direction", default: "horizontal") == "vertical"
+  // Four or more steps on an ultra-wide page: a single row of cards leaves the
+  // middle band of the canvas empty, so use the vertical flow (node column +
+  // full-width cards) and let it fill the height.
+  let wide-vertical = aspect-of(ctx) != "ratio_16x9" and steps.len() >= 4
+  if vertical-direction or wide-vertical {
     vertical(ctx, steps, w, h)
   } else {
     horizontal(ctx, steps, w, h)

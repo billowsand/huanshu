@@ -13,15 +13,40 @@ use crate::generator::utils::{
     blueprint_schema_hint, parse_page_display_index, sanitize_filename, write_debug,
 };
 
+/// How much content a page of this canvas should carry.
+///
+/// A 32:9 page keeps the 16:9 height but doubles the width, so content sized
+/// for 16:9 reads as an empty canvas (measured on a real 32:9 deck: three
+/// cards of two lines each left more than half the page blank). These explicit
+/// counts override the per-component ranges in the rules below; title/bodies
+/// also get longer so the cards fill their columns.
+fn canvas_rules(aspect: AspectRatio) -> String {
+    match aspect {
+        AspectRatio::Ratio16x9 => {
+            "Canvas: standard 16:9 — use the per-component ranges above.".to_string()
+        }
+        AspectRatio::Ratio32x9 => [
+            "Canvas: 32:9 ultra-wide, about twice the area of a 16:9 page. Fill it with substance — these counts override the ranges above: 4-6 cards for feature_grid / outcome_grid / issue_stack, 4-6 points for focus_example, 4-6 steps for step_flow, 3-5 phases with 3-5 steps each for process, 4-6 items for section_list, 4-6 timeline_events, 4-6 items per compare side, 4-6 items per SWOT quadrant, 4-6 preview cards for section_intro, 5-8 overview_items, 4-5 left_items and 4-6 layers for split_layers, 4-6 points for media.",
+            "Write every body/desc as two or three complete sentences (about 60-110 Chinese characters) quoting concrete facts, figures, names or dates from the page's source material; never pad with generic filler and never end a field with an ellipsis.",
+        ]
+        .join(" "),
+        AspectRatio::Ratio48x9 => [
+            "Canvas: 48:9 panoramic, about three times the area of a 16:9 page. Fill it with substance — these counts override the ranges above: 5-8 cards for feature_grid / outcome_grid / issue_stack, 5-8 points for focus_example, 5-8 steps for step_flow, 4-6 phases with 3-5 steps each for process, 5-8 items for section_list, 5-8 timeline_events, 5-8 items per compare side, 5-8 items per SWOT quadrant, 5-8 preview cards for section_intro, 6-10 overview_items, 5-6 left_items and 5-8 layers for split_layers, 5-7 points for media.",
+            "Write every body/desc as two or three complete sentences (about 80-140 Chinese characters) quoting concrete facts, figures, names or dates from the page's source material; never pad with generic filler and never end a field with an ellipsis.",
+        ]
+        .join(" "),
+    }
+}
+
 pub async fn generate_one_slide(
     client: LmStudioClient,
     model: String,
     doc_title: String,
     page: PagePlan,
     layout: LayoutPlan,
-    assets: &AssetCatalog,
     candidates: Vec<String>,
     schema_hint: &'static str,
+    aspect: AspectRatio,
     debug_dir: PathBuf,
     prefix: String,
     slide_idx: usize,
@@ -32,9 +57,9 @@ pub async fn generate_one_slide(
         doc_title,
         page,
         layout,
-        assets,
         candidates,
         schema_hint,
+        aspect,
         debug_dir,
         prefix,
         slide_idx,
@@ -49,26 +74,23 @@ async fn generate_one_slide_inner(
     doc_title: String,
     page: PagePlan,
     layout: LayoutPlan,
-    assets: &AssetCatalog,
     candidates: Vec<String>,
     schema_hint: &'static str,
+    aspect: AspectRatio,
     debug_dir: PathBuf,
     prefix: String,
     slide_idx: usize,
     extra_context: String,
 ) -> Result<SlideBlueprint> {
-    let asset_section = assets
-        .prompt_section_for(&page.page_id)
-        .unwrap_or_else(|| "Available image assets: none for this project.".to_string());
-    let system = "You generate a single Huanshu slide blueprint as strict JSON. Return a content instance matching the supplied JSON Schema, never the schema itself. Follow the chosen component kind exactly. Keep text compact and presentation-ready. Copy image references verbatim from the available image assets list; never invent an image path, media id, or icon name. Faithfully express the content using the assigned component kind; do not substitute or simplify it into a different layout.";
+    let system = "You generate a single Huanshu slide blueprint as strict JSON. Return a content instance matching the supplied JSON Schema, never the schema itself. Follow the chosen component kind exactly. Keep text compact and presentation-ready. Faithfully express the content using the assigned component kind; do not substitute or simplify it into a different layout.";
     let user = format!(
-        "Document title: {}\n\nPage plan:\n{}\n\nLayout plan:\n{}\n\n{}\n\nIcon candidates:\n{}\n\nSchema:\nReturn {{\"slide\": SlideBlueprint}}.\nComponent-specific schema:\n{}\nRules:\n- `slide.kind` must equal the chosen layout kind.\n- Follow the schema exactly; do not add extra top-level objects copied from page plan or layout plan.\n- Use only fields shown in the component-specific schema for this kind.\n- Never use unsupported fields such as `layout`, `content_shape`, `layout_intent`, `visual_need`, `object_count`, `argument_mode`, `density`, `section_label`, `description`, `content`, or `color`.\n- Use the same language as the source page. This document is Chinese, so all user-facing text must be Chinese.\n- Labels, panel titles, notes, and placeholders must also be Chinese when present.\n- All text fields are plain text rendered verbatim: never use Markdown or HTML syntax such as **bold**, *italic*, `code`, # headings, [links](url), leading list markers like '- ' / '* ' / '1. ', or line breaks inside a field. Put each list entry into its own array item instead. The only exception is LaTeX math: wrap inline formulas in $...$ and standalone formulas in $$...$$ when the source content contains formulas; apart from math, fields must stay free of Markdown and HTML.\n- Do not output `section`: the chapter number is filled in by the system from the document structure.\n- Use only tones amber, blue, green, red.\n- Use only icon names from the candidates list.\n- Only spotlight supports image/images. Copy image references verbatim from the available image assets list; never output preferred_assets in a slide.\n- If an image is provided, placeholder may be omitted; do not output an empty placeholder string.\n- Fill all required fields for the assigned component kind as shown in the schema.\n- For section_intro: produce 2-6 concise preview cards for the upcoming sub-topics. This is a chapter-opening overview, not a closing summary.\n- For feature_grid: produce 2-4 balanced cards, each with its own title and concise body/items.\n- For section_list: produce 2-4 ordered list_items with step numbers.\n- For focus_example: produce 2-4 points plus a meaningful example_title and example_body.\n- For outcome_grid: produce 2-4 result cards with title, body, and an optional tag.\n- For split_layers: produce both left_items and layers.\n- For split_layers: left_items must explain responsibilities, value, constraints, interfaces, or operating principles. Do not make them mere repeats of the layer names.\n- For split_layers: layers must describe the actual architecture stack or module structure on the right side, using wording that complements rather than duplicates left_items.\n- For step_flow: produce 2-5 steps, each with title, body, icon, and tone. Steps should represent a clear linear process.\n- For process: produce 2-4 phases, each with phase label, title, icon, tone, and 2-4 steps. Include a highlight conclusion for each phase.\n- For compare: produce left and right panels, each with title, tone, icon, items, and conclusion. Items should have label, desc, and highlight flag. Set mode to 'side-by-side', 'pros-cons', or 'versus'.\n- For issue_stack: produce 2-4 stacked problem cards. Each card needs title, tone, icon, one concise body sentence, and 2-4 short items capturing pains, obstacles, or failure modes.\n- For swot: produce exactly 4 quadrants in this order: strengths, weaknesses, opportunities, threats.\n- For swot: quadrant titles must be short Chinese labels suitable for in-card flags, for example '优势', '劣势', '机会', '威胁'. Do not include English in quadrant titles.\n- For swot: each quadrant needs tone, icon, 2-4 short items, and a one-line summary. Also provide a short strategy sentence that synthesizes the matrix.\n- Do not collapse structured content into a plain list.\n- For chart_focus: the page plan carries a `chart` object from the document's ```chart block. Read it to write the interpretation, but do NOT output `chart`: the system attaches the document's chart data itself.\n- For chart_focus: produce 2-4 `points` that interpret the chart (key takeaways, trends, outliers), not a restatement of the data table. Only cite source values or clearly identified, correctly computed differences/percentages. Distinguish the largest value from the largest increase. Compare period-to-period differences before claiming acceleration or deceleration; equal absolute increments mean steady absolute growth. Every `points` entry is a complete object {{\"title\", \"body\"}}; never put a bare string such as \"02\" into the array.\nReturn only JSON.",
+        "Document title: {}\n\nPage plan:\n{}\n\nLayout plan:\n{}\n\nIcon candidates:\n{}\n\nSchema:\nReturn {{\"slide\": SlideBlueprint}}.\nComponent-specific schema:\n{}\nRules:\n- `slide.kind` must equal the chosen layout kind.\n- Follow the schema exactly; do not add extra top-level objects copied from page plan or layout plan.\n- Use only fields shown in the component-specific schema for this kind.\n- Never use unsupported fields such as `layout`, `content_shape`, `layout_intent`, `visual_need`, `object_count`, `argument_mode`, `density`, `section_label`, `description`, `content`, or `color`.\n- Use the same language as the source page. This document is Chinese, so all user-facing text must be Chinese.\n- Labels, panel titles, notes, and placeholders must also be Chinese when present.\n- All text fields are plain text rendered verbatim: never use Markdown or HTML syntax such as **bold**, *italic*, `code`, # headings, [links](url), leading list markers like '- ' / '* ' / '1. ', or line breaks inside a field. Put each list entry into its own array item instead. The only exception is LaTeX math: wrap inline formulas in $...$ and standalone formulas in $$...$$ when the source content contains formulas; apart from math, fields must stay free of Markdown and HTML.\n- Do not output `section`: the chapter number is filled in by the system from the document structure.\n- Use only tones amber, blue, green, red.\n- Use only icon names from the candidates list.\n- Never invent an image path or media id; images are attached by the user after generation.\n- Fill all required fields for the assigned component kind as shown in the schema.\n- {}\n- For section_intro: produce 2-6 concise preview cards for the upcoming sub-topics. This is a chapter-opening overview, not a closing summary.\n- For feature_grid: produce 2-4 balanced cards, each with its own title and concise body/items.\n- For section_list: produce 2-4 ordered list_items with step numbers.\n- For focus_example: produce 2-4 points plus a meaningful example_title and example_body.\n- For outcome_grid: produce 2-4 result cards with title, body, and an optional tag.\n- For split_layers: produce both left_items and layers.\n- For split_layers: left_items must explain responsibilities, value, constraints, interfaces, or operating principles. Do not make them mere repeats of the layer names.\n- For split_layers: layers must describe the actual architecture stack or module structure on the right side, using wording that complements rather than duplicates left_items.\n- For step_flow: produce 2-5 steps, each with title, body, icon, and tone. Steps should represent a clear linear process.\n- For process: produce 2-4 phases, each with phase label, title, icon, tone, and 2-4 steps. Include a highlight conclusion for each phase.\n- For compare: produce left and right panels, each with title, tone, icon, items, and conclusion. Items should have label, desc, and highlight flag. Set mode to 'side-by-side', 'pros-cons', or 'versus'.\n- For issue_stack: produce 2-4 stacked problem cards. Each card needs title, tone, icon, one concise body sentence, and 2-4 short items capturing pains, obstacles, or failure modes.\n- For swot: produce exactly 4 quadrants in this order: strengths, weaknesses, opportunities, threats.\n- For swot: quadrant titles must be short Chinese labels suitable for in-card flags, for example '优势', '劣势', '机会', '威胁'. Do not include English in quadrant titles.\n- For swot: each quadrant needs tone, icon, 2-4 short items, and a one-line summary. Also provide a short strategy sentence that synthesizes the matrix.\n- Do not collapse structured content into a plain list.\n- For chart_focus: the page plan carries a `chart` object from the document's ```chart block. Read it to write the interpretation, but do NOT output `chart`: the system attaches the document's chart data itself.\n- For chart_focus: produce 2-4 `points` that interpret the chart (key takeaways, trends, outliers), not a restatement of the data table. Only cite source values or clearly identified, correctly computed differences/percentages. Distinguish the largest value from the largest increase. Compare period-to-period differences before claiming acceleration or deceleration; equal absolute increments mean steady absolute growth. Every `points` entry is a complete object {{\"title\", \"body\"}}; never put a bare string such as \"02\" into the array.\n- For media: this page carries author-supplied screenshots. Write 2-5 `points` that tell the reader what to look at in the images and what they prove; the captions in the page plan say what each image is. Do not output `media_items` or `media_layout`.\nReturn only JSON.",
         doc_title,
         serde_json::to_string_pretty(&page).unwrap_or_default(),
         serde_json::to_string_pretty(&layout).unwrap_or_default(),
-        asset_section,
         serde_json::to_string_pretty(&candidates).unwrap_or_default(),
         schema_hint,
+        canvas_rules(aspect),
     );
     let user = if extra_context.is_empty() {
         user
@@ -172,13 +194,13 @@ async fn request_blueprint(
 /// Repair a single slide given free-form user feedback.
 ///
 /// `icon_index` and `assets` are optional — pass `None` when not available
-/// (e.g. in tests) and the prompt will simply omit those sections.
+/// `icon_index` is optional — pass `None` when not available (e.g. in tests) and the
+/// prompt will simply omit the candidates.
 pub async fn repair_single_slide(
     config: &GenerationConfig,
     blueprint: &SlideBlueprint,
     feedback: &str,
     icon_index: Option<&IconIndex>,
-    assets: Option<&AssetCatalog>,
 ) -> Result<SlideBlueprint> {
     use crate::generator::icons::collect_icon_candidates_from_slide;
     use crate::generator::utils::blueprint_schema_hint;
@@ -196,19 +218,13 @@ pub async fn repair_single_slide(
         })
         .unwrap_or_default();
 
-    let asset_section = assets
-        .and_then(AssetCatalog::prompt_section)
-        .map(|section| format!("\n\n{section}"))
-        .unwrap_or_default();
-
     let system = "You repair a single Slidev slide blueprint based on user feedback. Return strictly the corrected JSON object with a 'slide' wrapper. Preserve the slide kind and all valid content. Use only icon names from the provided candidates list (i-carbon: prefix only). All text fields are plain text: never use Markdown or HTML syntax (**bold**, list markers, # headings, `code`, links) or line breaks inside a field. The only exception is LaTeX math: keep any $...$ inline formulas and $$...$$ display formulas intact; apart from math, fields must stay free of Markdown and HTML.";
     let user = format!(
-        "Current slide blueprint:\n{}\n\nUser feedback:\n{}\n\nComponent schema:\n{}{}{}\n\nReturn {{\"slide\": <corrected blueprint>}}. Keep the same kind. Apply the feedback while preserving valid content. Return only JSON.",
+        "Current slide blueprint:\n{}\n\nUser feedback:\n{}\n\nComponent schema:\n{}{}\n\nReturn {{\"slide\": <corrected blueprint>}}. Keep the same kind. Apply the feedback while preserving valid content. Return only JSON.",
         serde_json::to_string_pretty(blueprint).unwrap_or_default(),
         feedback,
         schema_hint,
         icon_section,
-        asset_section,
     );
 
     let prefix = format!("repair-{}", uuid::Uuid::new_v4());
@@ -228,12 +244,15 @@ pub async fn repair_single_slide(
     .context("failed to repair slide")?;
 
     let mut repaired = resp.slide;
-    // Chapter/aspect are application state; source chart data is never model-authored.
+    // Chapter/aspect are application state; source chart data and author-supplied images are
+    // never model-authored.
     repaired.aspect_ratio = blueprint.aspect_ratio;
     repaired.section = blueprint.section.clone();
     if blueprint.kind == SlideKind::ChartFocus {
         repaired.chart = blueprint.chart.clone();
     }
+    repaired.media_items = blueprint.media_items.clone();
+    repaired.media_layout = blueprint.media_layout.clone();
     Ok(repaired)
 }
 
@@ -249,7 +268,6 @@ pub async fn regenerate_slides_at(
     slides: &mut Vec<SlideBlueprint>,
     failing: &[(usize, String, Vec<String>)],
     icon_index: &IconIndex,
-    assets: &AssetCatalog,
     debug_dir: &Path,
     round: usize,
 ) -> Result<()> {
@@ -289,9 +307,9 @@ pub async fn regenerate_slides_at(
             doc.title.clone(),
             page.clone(),
             (*layout).clone(),
-            assets,
             candidates,
             schema_hint,
+            config.aspect_ratio,
             debug_dir.to_path_buf(),
             prefix,
             *idx,
@@ -340,7 +358,6 @@ pub async fn plan_single_page(
     doc: &ParsedDocument,
     base_page_plan: PagePlan,
     slide_index: usize,
-    assets: &AssetCatalog,
     debug_dir: &Path,
     on_stage: std::sync::Arc<dyn Fn(usize, PageStage, Option<&str>) + Send + Sync>,
 ) -> (PagePlan, Vec<LayoutCandidate>) {
@@ -351,7 +368,6 @@ pub async fn plan_single_page(
         config,
         doc,
         &base_page_plan,
-        assets,
         debug_dir,
     )
     .await;
@@ -420,9 +436,9 @@ pub async fn generate_single_page_pipeline(
         doc.title.clone(),
         page_plan.clone(),
         layout_plan.clone(),
-        assets,
         candidates,
         schema_hint,
+        config.aspect_ratio,
         debug_dir.to_path_buf(),
         prefix,
         slide_index,
@@ -444,6 +460,9 @@ pub async fn generate_single_page_pipeline(
     // The chart is document data, attached by code before validation (the model only writes
     // the interpretation); a missing chart must not send the page into repair.
     crate::generator::normalize::ensure_chart_from_page_plan(&mut slide, &page_plan);
+    // Same for the page's screenshots: the model writes the interpretation, the images and
+    // their composition are attached here so repair can never swap them away.
+    crate::generator::normalize::ensure_media_from_page_plan(&mut slide, &page_plan);
 
     // Stage 5: Validate + repair
     on_stage(slide_index, PageStage::Validating, Some("校验与修复"));
@@ -467,7 +486,49 @@ pub async fn generate_single_page_pipeline(
     // image empty: fall back to the asset the page plan picked so the page still shows one.
     crate::generator::normalize::ensure_image_from_page_plan(&mut slide, &page_plan);
     crate::generator::normalize::ensure_chart_from_page_plan(&mut slide, &page_plan);
+    crate::generator::normalize::ensure_media_from_page_plan(&mut slide, &page_plan);
 
     on_stage(slide_index, PageStage::Done, None);
     Ok(slide)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 32:9 / 48:9 pages need to ask for more content, and the per-component
+    /// counts in that guidance must stay above the caps normalize/validate
+    /// enforce — otherwise the model is told to produce cards that are then
+    /// silently truncated.
+    #[test]
+    fn wide_canvases_ask_for_more_content_than_they_allow() {
+        let standard = canvas_rules(AspectRatio::Ratio16x9);
+        assert!(
+            standard.contains("use the per-component ranges"),
+            "{standard}"
+        );
+        assert!(!standard.contains("4-6 cards"), "{standard}");
+
+        for (aspect, cards, points, chars) in [
+            (AspectRatio::Ratio32x9, "4-6 cards", "4-6 points", "60-110"),
+            (AspectRatio::Ratio48x9, "5-8 cards", "5-8 points", "80-140"),
+        ] {
+            let rules = canvas_rules(aspect);
+            assert!(rules.contains(cards), "{aspect:?}: {rules}");
+            assert!(rules.contains(points), "{aspect:?}: {rules}");
+            assert!(rules.contains(chars), "{aspect:?}: {rules}");
+            assert!(
+                rules.contains("never end a field with an ellipsis"),
+                "{rules}"
+            );
+        }
+
+        // The upper bounds stay within the caps the pipeline enforces.
+        let wide = AspectRatio::Ratio32x9;
+        assert!(6 <= wide.card_limit(4));
+        assert!(5 <= wide.sequence_limit(5));
+        let panoramic = AspectRatio::Ratio48x9;
+        assert!(8 <= panoramic.card_limit(4));
+        assert!(8 <= panoramic.sequence_limit(5));
+    }
 }

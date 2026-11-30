@@ -24,6 +24,7 @@ pub mod image_size;
 pub mod input;
 pub mod lmstudio;
 pub mod markdown_tools;
+pub mod media_placement;
 pub mod network;
 pub mod preview;
 pub mod services;

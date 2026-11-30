@@ -1318,7 +1318,7 @@ impl Render for Step1 {
                 div()
                     .text_size(px(12.0))
                     .text_color(c.muted)
-                    .child("素材生成时自动参与图文匹配。"),
+                    .child("素材只进入素材库；生成后在第三步按页插入。"),
             );
 
         let sidebar = div()

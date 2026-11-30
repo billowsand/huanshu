@@ -1,6 +1,5 @@
 //! Reproduce live-model structural failures without a model or nondeterministic output.
 use huanshu_core::{
-    assets::AssetCatalog,
     config::{GenerationConfig, LlmSettings, ModelServiceSettings},
     generator::{
         slides::{generate_one_slide, repair_single_slide},
@@ -80,16 +79,15 @@ async fn generate(url: &str, dir: PathBuf) -> anyhow::Result<SlideBlueprint> {
     let layout: LayoutPlan = serde_json::from_value(
         json!({"page_id":"1","kind":"feature_grid","title":"数据能力","reason":"两项并列能力"}),
     )?;
-    let assets = AssetCatalog::collect(&dir, &[]);
     generate_one_slide(
         client,
         "test-model".into(),
         "数据平台".into(),
         page,
         layout,
-        &assets,
         vec![],
         blueprint_schema_hint(&SlideKind::FeatureGrid),
+        AspectRatio::Ratio16x9,
         dir,
         "case".into(),
         0,
@@ -153,7 +151,7 @@ async fn user_feedback_repairs_use_the_same_contract_retry_path() {
         json!({"kind":"feature_grid","title":"旧标题","cards":[{"title":"采集","body":"接入"}]}),
     )
     .unwrap();
-    let repaired = repair_single_slide(&config, &original, "改进说明", None, None)
+    let repaired = repair_single_slide(&config, &original, "改进说明", None)
         .await
         .unwrap();
     task.join().unwrap();
@@ -171,7 +169,7 @@ async fn chart_repairs_preserve_source_data_and_application_metadata() {
     let config = GenerationConfig::from_settings(&settings, out(), AspectRatio::Ratio32x9);
     let original:SlideBlueprint=serde_json::from_value(json!({"kind":"chart_focus","title":"季度数据","section":"03","aspect_ratio":"ratio_32x9",
         "points":[{"title":"解读","body":"说明"}],"chart":{"type":"bar","title":"用户原始数据","data":[{"q":"一季度","v":12}],"encoding":{"x":"q","y":"v"}}})).unwrap();
-    let repaired = repair_single_slide(&config, &original, "修改文字", None, None)
+    let repaired = repair_single_slide(&config, &original, "修改文字", None)
         .await
         .unwrap();
     task.join().unwrap();

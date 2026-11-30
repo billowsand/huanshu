@@ -20,7 +20,7 @@
 // Keep in sync with `skipKeys` in SlideRenderer.vue.
 #let load-skip-keys = (
   "kind", "aspect_ratio", "tone", "icon", "label_tone", "footer_tone",
-  "chart",
+  "chart", "media_items",
 )
 
 // LaTeX math (`$...$` / `$$...$$`) reaches templates already converted to Typst

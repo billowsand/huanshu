@@ -1,0 +1,87 @@
+[
+  {
+    "kind": "media",
+    "title": "单图：整幅 hero",
+    "subtitle": "media_layout = gallery",
+    "media_layout": "gallery",
+    "media_items": [
+      { "reference": "media:1", "caption": "架构图：单图占满整页" }
+    ]
+  },
+  {
+    "kind": "media",
+    "title": "两图：左右并列",
+    "subtitle": "media_layout = right，文字 5/12 + 图片 7/12",
+    "media_layout": "right",
+    "points": [
+      { "title": "并列对比", "body": "两张图权重相同，左右等分，图注在各自下方。" }
+    ],
+    "media_items": [
+      { "reference": "media:1", "caption": "横版架构图" },
+      { "reference": "media:2", "caption": "竖版人物图" }
+    ]
+  },
+  {
+    "kind": "media",
+    "title": "三图：左一右二",
+    "subtitle": "media_layout = left，图左文右",
+    "media_layout": "left",
+    "points": [
+      { "title": "主图与补充", "body": "左 1 张大图，右侧 2 张上下堆叠。" }
+    ],
+    "media_items": [
+      { "reference": "media:1", "caption": "主图" },
+      { "reference": "media:2", "caption": "补充一" },
+      { "reference": "media:3", "caption": "补充二" }
+    ]
+  },
+  {
+    "kind": "media",
+    "title": "四图：2×2 四宫格",
+    "subtitle": "media_layout = gallery",
+    "media_layout": "gallery",
+    "media_items": [
+      { "reference": "media:1", "caption": "左上" },
+      { "reference": "media:2", "caption": "右上" },
+      { "reference": "media:3", "caption": "左下" },
+      { "reference": "figure/diagram.svg", "caption": "右下（SVG）" }
+    ]
+  },
+  {
+    "kind": "media",
+    "title": "五图：主图 + 缩略条",
+    "subtitle": "media_layout = feature",
+    "media_layout": "feature",
+    "media_items": [
+      { "reference": "media:1", "caption": "主图，图注在下方" },
+      { "reference": "media:2", "caption": "缩略一" },
+      { "reference": "media:3", "caption": "缩略二" },
+      { "reference": "figure/diagram.svg", "caption": "缩略三" },
+      { "reference": "media:5", "caption": "故意缺图" }
+    ]
+  },
+  {
+    "kind": "media",
+    "title": "上图下文",
+    "subtitle": "media_layout = top",
+    "media_layout": "top",
+    "points": [
+      { "title": "先看图", "body": "文字横排在上方，图片占下方整宽。" },
+      { "title": "再看结论", "body": "适合大图配短结论。" }
+    ],
+    "media_items": [
+      { "reference": "media:1", "caption": "全宽主图" },
+      { "reference": "media:3", "caption": "第二张" }
+    ]
+  },
+  {
+    "kind": "media",
+    "title": "纯文字：无图占位",
+    "media_layout": "auto",
+    "placeholder": "还没有插入素材",
+    "points": [
+      { "title": "空状态", "body": "Page with points but no images shows the placeholder." }
+    ],
+    "media_items": []
+  }
+]

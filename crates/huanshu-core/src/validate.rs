@@ -135,8 +135,14 @@ pub fn validate_blueprints(
                 ),
             ));
         }
-        if slide.kind == SlideKind::IssueStack && slide.cards.len() > 4 {
-            issues.push(issue(idx, "issue stack supports at most 4 cards"));
+        if slide.kind == SlideKind::IssueStack && slide.cards.len() > 4 * cols_multiplier {
+            issues.push(issue(
+                idx,
+                format!(
+                    "issue stack supports at most {} cards for this aspect ratio",
+                    4 * cols_multiplier
+                ),
+            ));
         }
         let section_intro_limit = if cols_multiplier == 1 {
             6
@@ -152,10 +158,13 @@ pub fn validate_blueprints(
                 ),
             ));
         }
-        if slide.kind == SlideKind::SectionList && slide.list_items.len() > 4 {
+        if slide.kind == SlideKind::SectionList && slide.list_items.len() > 4 * cols_multiplier {
             issues.push(issue(
                 idx,
-                "section list supports at most 4 items for readability",
+                format!(
+                    "section list supports at most {} items for this aspect ratio",
+                    4 * cols_multiplier
+                ),
             ));
         }
         if slide.kind == SlideKind::CenterGrid && slide.center_items.len() > 4 * cols_multiplier {
@@ -176,14 +185,26 @@ pub fn validate_blueprints(
         if slide.kind == SlideKind::StepFlow && slide.steps.len() < 2 {
             issues.push(issue(idx, "step flow requires at least 2 steps"));
         }
-        if slide.kind == SlideKind::StepFlow && slide.steps.len() > 5 {
-            issues.push(issue(idx, "step flow supports at most 5 steps"));
+        if slide.kind == SlideKind::StepFlow && slide.steps.len() > 5 + 2 * (cols_multiplier - 1) {
+            issues.push(issue(
+                idx,
+                format!(
+                    "step flow supports at most {} steps for this aspect ratio",
+                    5 + 2 * (cols_multiplier - 1)
+                ),
+            ));
         }
         if slide.kind == SlideKind::Process && slide.phases.is_empty() {
             issues.push(issue(idx, "process slide requires phases"));
         }
-        if slide.kind == SlideKind::Process && slide.phases.len() > 4 {
-            issues.push(issue(idx, "process slide supports at most 4 phases"));
+        if slide.kind == SlideKind::Process && slide.phases.len() > 4 + 2 * (cols_multiplier - 1) {
+            issues.push(issue(
+                idx,
+                format!(
+                    "process slide supports at most {} phases for this aspect ratio",
+                    4 + 2 * (cols_multiplier - 1)
+                ),
+            ));
         }
         if slide.kind == SlideKind::Process {
             for (phase_idx, phase) in slide.phases.iter().enumerate() {

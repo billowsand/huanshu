@@ -18,6 +18,7 @@
 #import "layouts/compare.typ" as compare
 #import "layouts/swot.typ" as swot
 #import "layouts/spotlight.typ" as spotlight
+#import "layouts/media.typ" as media
 #import "layouts/section-intro.typ" as section-intro
 #import "layouts/issue-stack.typ" as issue-stack
 #import "layouts/closing.typ" as closing
@@ -52,6 +53,7 @@
   compare: compare.render,
   swot: swot.render,
   spotlight: spotlight.render,
+  media: media.render,
   section_intro: section-intro.render,
   issue_stack: issue-stack.render,
   closing: closing.render,
@@ -67,6 +69,17 @@
 )
 
 #let canvas = canvas-sizes.at(deck.at("aspect_ratio", default: "ratio_16x9"), default: canvas-sizes.ratio_16x9)
+// Ultra-wide canvases keep a 16:9 page height while doubling / tripling the
+// width, so the same type scale reads visibly smaller and leaves the canvas
+// empty. Nudge the per-slide `--type-scale` up for wide decks; `fit-height`
+// still shrinks dense pages back, so this only affects sparse ones.
+#let wide-type-boost = if deck.at("aspect_ratio", default: "ratio_16x9") == "ratio_48x9" {
+  1.2
+} else if deck.at("aspect_ratio", default: "ratio_16x9") == "ratio_32x9" {
+  1.12
+} else {
+  1
+}
 
 #set document(title: deck.at("title", default: none))
 #set page(
@@ -104,7 +117,7 @@
 
 #for (index, slide) in deck.slides.enumerate() {
   if index > 0 { pagebreak() }
-  let scale = slide-type-scale(slide)
+  let scale = slide-type-scale(slide) * wide-type-boost
   let ctx = (
     theme: theme-module.theme,
     ty: type-sizes(scale),

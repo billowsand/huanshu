@@ -118,7 +118,7 @@ pub(crate) struct PreparedAssets {
 /// Templates that render their `image` / `images` fields. Other kinds may still
 /// carry an image reference (blueprints keep fields across kind changes); those
 /// are neither loaded nor reported, since the page never shows them.
-const IMAGE_KINDS: &[&str] = &["spotlight"];
+const IMAGE_KINDS: &[&str] = &["spotlight", "media"];
 
 /// Image references a slide actually displays.
 fn image_refs(slide: &serde_json::Value) -> Vec<&str> {
@@ -132,6 +132,13 @@ fn image_refs(slide: &serde_json::Value) -> Vec<&str> {
     }
     if let Some(images) = slide.get("images").and_then(|v| v.as_array()) {
         refs.extend(images.iter().filter_map(|v| v.as_str()));
+    }
+    if let Some(items) = slide.get("media_items").and_then(|v| v.as_array()) {
+        refs.extend(
+            items
+                .iter()
+                .filter_map(|item| item.get("reference").and_then(|v| v.as_str())),
+        );
     }
     refs.into_iter()
         .map(str::trim)
@@ -373,6 +380,24 @@ mod tests {
                 (1, "https://example.com/a.png")
             ]
         );
+    }
+
+    #[test]
+    fn media_pages_resolve_media_items_and_report_missing_ones() {
+        let mut assets = Assets::new();
+        assets.insert_bytes("media:1", png_bytes(4, 4));
+        let slides = vec![json!({
+            "kind": "media",
+            "media_items": [
+                { "reference": "media:1", "caption": "ok" },
+                { "reference": "media:9", "caption": "missing" },
+                { "reference": "", "caption": "empty" }
+            ]
+        })];
+        let prepared = prepare(&slides, &assets);
+        assert_eq!(prepared.paths.len(), 1);
+        assert_eq!(prepared.missing.len(), 1);
+        assert_eq!(prepared.missing[0].reference, "media:9");
     }
 
     #[test]

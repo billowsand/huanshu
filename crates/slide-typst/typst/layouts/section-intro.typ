@@ -196,12 +196,25 @@
 #let card-grid(ctx, cards, width, height, aspect) = {
   let count = cards.len()
   let standard = aspect == "ratio_16x9"
-  let cols = if aspect == "ratio_48x9" { 4 } else if aspect == "ratio_32x9" { 3 } else { none }
+  // Wide pages stack the cards as full-width agenda rows: a grid of tall
+  // columns would leave each card mostly empty.
+  let rows = if not standard and count > 6 { 2 } else { 1 }
+  let cols = if not standard {
+    if rows == 1 { 1 } else { calc.ceil(count / 2) }
+  } else if aspect == "ratio_48x9" {
+    4
+  } else if aspect == "ratio_32x9" {
+    3
+  } else {
+    none
+  }
   let compact = standard and count >= 5
   let gap = (if aspect == "ratio_48x9" { 1.4 } else if aspect == "ratio_32x9" { 1.2 } else { 1 }) * rem
   let pad = (if compact { 1.1 } else { 1.5 }) * rem
   let cells = card-cells(count, cols, width, height, gap)
   let content(card, idx, f) = if standard and count == 3 {
+    row-card(ctx, card, idx, f)
+  } else if not standard {
     row-card(ctx, card, idx, f)
   } else { stacked-card(ctx, card, idx, compact, f) }
 
@@ -234,7 +247,8 @@
         radius: if is-glass(ctx) { ctx.theme.radius.card * px } else { 2 * px },
         inset: pad,
         clip: true,
-        content(card, i, f),
+        // Wide agenda rows centre their single line instead of hugging the top.
+        if standard { content(card, i, f) } else { center-v(w - 2 * pad, h - 2 * pad, content(card, i, f)) },
       ))
     }
   })

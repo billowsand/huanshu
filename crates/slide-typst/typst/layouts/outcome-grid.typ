@@ -113,9 +113,17 @@
   let n = cards.len()
   let d = if n >= 5 { densities.mini } else if n == 4 { densities.compact } else { densities.normal }
   let note = slide.at("note", default: none)
+  // Wide pages wrap five or more cards into rows of three instead of one long
+  // strip of slivers; each row keeps the shared field heights.
+  let wide = aspect-of(ctx) != "ratio_16x9"
+  let cols = if wide and n > 4 { 3 } else { n }
   let build(f) = {
     v(16 * px * f) // `mt-4`
-    layout-cards(ctx, cards, d, width, f)
+    let chunks = range(0, n, step: cols).map(i => cards.slice(i, calc.min(i + cols, n)))
+    stack(
+      spacing: 16 * px * f,
+      ..chunks.map(chunk => layout-cards(ctx, chunk, d, width, f)),
+    )
     if has(note) {
       v(16 * px * f)
       note-bar(ctx, "i-carbon:collaborate", note, f: f)

@@ -108,6 +108,22 @@
     ]
   },
   {
+    "kind": "media",
+    "section": "04",
+    "title": "Media: 空状态与版式注册",
+    "label": "图文",
+    "label_tone": "blue",
+    "media_layout": "auto",
+    "placeholder": "无图时显示这段占位提示",
+    "points": [
+      {
+        "title": "没有图片",
+        "body": "这里验证图文页的空状态；有图的多图构图在 slide-typst 的 media.json 里覆盖。"
+      }
+    ],
+    "media_items": []
+  },
+  {
     "kind": "spotlight",
     "title": "Spotlight: 主视觉 + 侧栏信息测试",
     "label": "重点页",

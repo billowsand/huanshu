@@ -147,6 +147,17 @@ fn generation_uses_form_contracts_including_enums() {
                 .unwrap()
                 .remove("chart");
         }
+        if *kind == SlideKind::Media {
+            // Images and their composition are attached from the page plan, never generated.
+            expected["properties"]
+                .as_object_mut()
+                .unwrap()
+                .remove("media_items");
+            expected["properties"]
+                .as_object_mut()
+                .unwrap()
+                .remove("media_layout");
+        }
         assert_eq!(actual, expected);
     }
 }

@@ -721,3 +721,54 @@ pub fn delete_icon_embeddings(conn: &Connection, embedding_model: &str) -> Resul
     )?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 「重新构建」把整套向量重新算一遍再写回；这里锁住写回是**替换**而不是追加，
+    /// 否则重启后 `load_icon_embeddings` 会因为行数对不上永远 cache miss。
+    #[test]
+    fn storing_icon_embeddings_replaces_the_previous_cache() {
+        let dir =
+            std::env::temp_dir().join(format!("huanshu-icon-cache-test-{}", uuid::Uuid::new_v4()));
+        let conn = open(&dir).expect("open test database");
+        let icons = vec![
+            ("i-carbon:a".to_string(), "carbon a".to_string()),
+            ("i-carbon:b".to_string(), "carbon b".to_string()),
+        ];
+
+        store_icon_embeddings(
+            &conn,
+            "model-a",
+            "1.0",
+            &icons,
+            &[vec![1.0, 0.0], vec![0.0, 1.0]],
+        )
+        .expect("store initial cache");
+        store_icon_embeddings(
+            &conn,
+            "model-a",
+            "1.0",
+            &icons,
+            &[vec![0.5, 0.5], vec![0.25, 0.75]],
+        )
+        .expect("replace cache with rebuilt vectors");
+
+        let loaded = load_icon_embeddings(&conn, "model-a", "1.0", icons.len())
+            .expect("read cache")
+            .expect("cache hit");
+        assert_eq!(loaded, vec![vec![0.5, 0.5], vec![0.25, 0.75]]);
+
+        let rows: i64 = conn
+            .query_row("SELECT COUNT(*) FROM icon_embeddings", [], |row| row.get(0))
+            .expect("count cached rows");
+        assert_eq!(
+            rows, 2,
+            "a rebuild must replace the cache, not append to it"
+        );
+
+        drop(conn);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}

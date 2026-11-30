@@ -23,7 +23,7 @@ pub struct ImportMediaRequest {
     pub media_type: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MediaAssetResponse {
     pub id: i64,
     pub project_id: i64,

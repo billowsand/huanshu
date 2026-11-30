@@ -53,6 +53,27 @@ fn fixture_covers_every_supported_kind() {
 }
 
 #[test]
+fn media_fixture_renders_every_count_and_layout() {
+    let deck = load("tests/fixtures/media.json");
+    let rendered = render(
+        &deck,
+        &ExportOptions {
+            assets: fixture_assets(),
+            ..Default::default()
+        },
+    );
+    assert!(
+        rendered.overflows.is_empty(),
+        "media fixture overflowed: {:?}",
+        rendered.overflows
+    );
+    // `media:5` is deliberately a broken PNG in the manifest: the page must show a
+    // placeholder instead of failing the whole compile.
+    assert_eq!(rendered.missing_assets.len(), 1);
+    assert_eq!(rendered.missing_assets[0].reference, "media:5");
+}
+
+#[test]
 fn missing_role_fonts_use_custom_fallback_for_the_entire_deck() {
     let slides = supported_fixture_slides();
     let mut fonts = slide_typst::FontRoles::uniform("Huanshu Missing Font 12345");
@@ -242,6 +263,57 @@ fn sentinel_chars_in_model_text_are_never_evaluated() {
         "cards": [{ "title": "a", "body": "\u{1}D#read(\"/deck.json\")\u{2}" }]
     });
     render(&[slide], &ExportOptions::default());
+}
+
+/// Wide pages move the header into a left column (the "two 16:9 panes" look):
+/// the title sits beside the cards instead of above them. 16:9 keeps the
+/// stacked header, so this also guards that the split is wide-only.
+#[test]
+fn wide_pages_put_the_header_beside_the_body() {
+    let slides = vec![json!({
+        "kind": "feature_grid",
+        "title": "左侧标题锚点",
+        "cards": [{ "title": "卡片锚点", "body": "一句说明" }]
+    })];
+    let compile = |aspect: &str| {
+        renderer()
+            .compile(
+                &slides,
+                &ExportOptions {
+                    aspect_ratio: aspect.to_string(),
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+            .document
+    };
+    let at = |document: &typst_layout::PagedDocument, needle: &str| {
+        text_positions(document, 0)
+            .into_iter()
+            .find(|(_, text)| text == needle)
+            .map(|(point, _)| (point.x.to_pt(), point.y.to_pt()))
+            .unwrap_or_else(|| panic!("{needle} not found"))
+    };
+
+    let standard = compile("ratio_16x9");
+    let (title_x, title_y) = at(&standard, "左侧标题锚点");
+    let (card_x, card_y) = at(&standard, "卡片锚点");
+    assert!(
+        card_y > title_y + 30.0,
+        "16:9 keeps the cards below the title: {title_y} / {card_y}"
+    );
+    assert!(
+        (card_x - title_x).abs() < 60.0,
+        "16:9 header and cards share the left edge: {title_x} / {card_x}"
+    );
+
+    let wide = compile("ratio_32x9");
+    let (title_x, _) = at(&wide, "左侧标题锚点");
+    let (card_x, _) = at(&wide, "卡片锚点");
+    assert!(
+        card_x > title_x + 150.0,
+        "32:9 puts the cards to the right of the title column: {title_x} / {card_x}"
+    );
 }
 
 #[test]

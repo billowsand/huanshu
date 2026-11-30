@@ -481,14 +481,11 @@ pub async fn repair_slide(
             |_| IconIndex::load(&project_dir).unwrap_or_else(|_| IconIndex::empty()),
         )
     };
-    let assets = load_asset_catalog(&db, active_project_id, &project_dir);
-
     let mut repaired = crate::generator::slides::repair_single_slide(
         &config,
         &blueprint,
         &feedback,
         Some(&icon_index),
-        Some(&assets),
     )
     .await
     .map_err(|e| e.to_string())?;
@@ -571,7 +568,19 @@ fn plan_page_retry(
     let mut layout = layouts.get(page_index).cloned().ok_or("缺少该页布局")?;
     let deck = run_deck(conn, run)?;
     if deck.len() != pages.len() + 3 {
-        return Err("整副幻灯片尚未组装完成，请使用整副重试".to_string());
+        return Err(
+            "牌组页数已变化（可能插入 / 删除了页面），请整副重新生成或先还原页数".to_string(),
+        );
+    }
+    let current = &deck[page_index + 2];
+    if current
+        .media_items
+        .iter()
+        .any(|item| !item.reference.trim().is_empty())
+    {
+        return Err(
+            "该页有手动插入的素材，重试会丢失；请先在第三步移除素材，或整副重新生成".to_string(),
+        );
     }
     let ratio = deck[page_index + 2]
         .aspect_ratio
@@ -853,7 +862,35 @@ fn load_project_media_assets(
     crate::db::get_media_assets_for_project(&conn, project_id).unwrap_or_default()
 }
 
+/// Fill each page image's pixel size from the media library. `media_placement::choose_layout`
+/// needs width/height to pick a composition that neither upscales small screenshots nor
+/// wastes a high-resolution one.
+fn fill_page_image_sizes(pages: &mut [crate::types::PagePlan], assets: &[crate::db::MediaAsset]) {
+    use std::collections::HashMap;
+    let sizes: HashMap<String, (u32, u32)> = assets
+        .iter()
+        .filter_map(|asset| {
+            let width = asset.width?;
+            let height = asset.height?;
+            (width > 0 && height > 0)
+                .then(|| (format!("media:{}", asset.id), (width as u32, height as u32)))
+        })
+        .collect();
+    if sizes.is_empty() {
+        return;
+    }
+    for page in pages {
+        for image in &mut page.images {
+            if let Some((width, height)) = sizes.get(&image.reference) {
+                image.width = Some(*width);
+                image.height = Some(*height);
+            }
+        }
+    }
+}
+
 /// Everything the generator may use as an image: project files plus the media library.
+/// Only the legal-reference set is used now; generation does not choose images.
 fn load_asset_catalog(
     db: &std::sync::Arc<std::sync::Mutex<Connection>>,
     project_id: Option<i64>,
@@ -861,71 +898,6 @@ fn load_asset_catalog(
 ) -> crate::assets::AssetCatalog {
     let media_assets = load_project_media_assets(db, project_id);
     crate::assets::AssetCatalog::collect(project_dir, &media_assets)
-}
-
-/// Media library root, read from the app settings.
-fn app_media_dir(state: &SharedState) -> std::path::PathBuf {
-    let media_dir = state.lock().unwrap().app_settings.media_dir.clone();
-    std::path::PathBuf::from(media_dir)
-}
-
-/// Write the article-aware captions from the placement pass back to the media library.
-///
-/// This intentionally overwrites the caption generated at import time, which only ever saw
-/// the picture itself.
-fn apply_placement_captions(
-    db: &std::sync::Arc<std::sync::Mutex<Connection>>,
-    placements: &[crate::assets::MediaPlacement],
-) {
-    let Ok(conn) = db.lock() else {
-        return;
-    };
-    for placement in placements {
-        let Some(caption) = placement
-            .caption
-            .as_deref()
-            .map(str::trim)
-            .filter(|caption| !caption.is_empty())
-        else {
-            continue;
-        };
-        let _ = db::update_media_asset_caption_only(&conn, placement.media_id, caption);
-    }
-}
-
-/// One log line describing what the placement pass decided.
-fn summarize_placements(
-    placements: &[crate::assets::MediaPlacement],
-    pages: &[crate::types::PagePlan],
-) -> String {
-    if placements.is_empty() {
-        return "没有可配对的素材图片".to_string();
-    }
-    let matched = placements
-        .iter()
-        .filter(|placement| placement.page_id.is_some())
-        .count();
-    let detail = placements
-        .iter()
-        .filter_map(|placement| {
-            let page_id = placement.page_id.as_deref()?;
-            let index = pages
-                .iter()
-                .position(|page| page.page_id == page_id)
-                .map(|position| position + 1)
-                .unwrap_or_default();
-            Some(format!(
-                "第{}页 {} — {}",
-                index, placement.reference, placement.purpose
-            ))
-        })
-        .collect::<Vec<_>>()
-        .join("；");
-    if detail.is_empty() {
-        format!("{} 张素材均未匹配到具体页面", placements.len())
-    } else {
-        format!("{}/{} 张素材已配对：{}", matched, placements.len(), detail)
-    }
 }
 
 /// Content-page index for a slide of the assembled deck. Cover and overview lead the
@@ -1029,7 +1001,7 @@ async fn run_pipeline(
     reset_debug_dir(&config.debug_dir)?;
 
     let media_assets = load_project_media_assets(&db, project_id);
-    let mut assets = crate::assets::AssetCatalog::collect(&config.project_dir, &media_assets);
+    let assets = crate::assets::AssetCatalog::collect(&config.project_dir, &media_assets);
     let llm_client = config.llm_client()?;
     let embedding_client = config.embedding_client()?;
 
@@ -1108,7 +1080,8 @@ async fn run_pipeline(
         "从文档结构推导页面...",
         0.15,
     );
-    let page_plans = planning::derive_page_plans(&doc, config.granularity);
+    let mut page_plans = planning::derive_page_plans(&doc, config.granularity);
+    fill_page_image_sizes(&mut page_plans, &media_assets);
     if page_plans.is_empty() {
         return Err(anyhow::anyhow!(
             "page derivation produced no pages — check that the document has content"
@@ -1137,54 +1110,6 @@ async fn run_pipeline(
         true,
     );
 
-    // Phase 1b: match media-library images to pages by reading the article with them.
-    // A caption alone cannot say where an image belongs, so this runs before per-page
-    // planning and seeds each page's preferred_assets.
-    if !media_assets.is_empty() && !config.multimodal.model.trim().is_empty() {
-        emit_progress(
-            &events,
-            &db,
-            run_id,
-            "media_match",
-            format!("比对 {} 张素材与文稿的对应关系...", media_assets.len()).as_str(),
-            0.18,
-        );
-        match config.multimodal_client() {
-            Ok(vision_client) => {
-                let placements = crate::generator::media_match::match_media_to_pages(
-                    &vision_client,
-                    &config.multimodal.model,
-                    &media_assets,
-                    &app_media_dir(state),
-                    &doc.title,
-                    &page_plans,
-                    config.concurrency,
-                )
-                .await;
-                let _ = crate::generator::utils::write_debug(
-                    &config.debug_dir,
-                    "00-media-match.json",
-                    &serde_json::to_string_pretty(&placements).unwrap_or_default(),
-                );
-                record_log(
-                    &events,
-                    &db,
-                    run_id,
-                    None,
-                    "media_match",
-                    "status",
-                    "图文配对",
-                    &summarize_placements(&placements, &page_plans),
-                    json!({ "placements": placements }),
-                    true,
-                );
-                apply_placement_captions(&db, &placements);
-                assets.set_placements(placements);
-            }
-            Err(e) => eprintln!("media match skipped: {e}"),
-        }
-    }
-
     // Phase 2: Per-page concurrent pipeline
     let total = page_plans.len();
     emit_progress(
@@ -1205,7 +1130,6 @@ async fn run_pipeline(
         let config_clone = config.clone();
         let doc_clone = doc.clone();
         let page_plan_owned = page_plan.clone();
-        let assets_clone = assets.clone();
         let debug_dir_owned = config.debug_dir.clone();
         let sem_clone = sem.clone();
         let on_stage_cb = page_stage_callback(events.clone(), idx);
@@ -1218,7 +1142,6 @@ async fn run_pipeline(
                 &doc_clone,
                 page_plan_owned,
                 idx,
-                &assets_clone,
                 &debug_dir_owned,
                 on_stage_cb,
             )
@@ -1917,7 +1840,8 @@ mod tests {
         assert!(err.starts_with("所选布局不适用于这一页："), "{err}");
     }
 
-    /// 没到达组装（或牌组页数对不上规划）的运行不能重试单页，没有所属项目的也不行。
+    /// 没到达组装、牌组页数对不上规划、目标页有手动素材的运行都不能重试单页，
+    /// 没有所属项目的也不行。
     #[test]
     fn a_page_retry_is_refused_without_an_assembled_deck() {
         let state = test_state();
@@ -1953,7 +1877,27 @@ mod tests {
             let conn = st.db.lock().unwrap();
             let run = db::get_generation_run(&conn, assembled).unwrap();
             let err = plan_page_retry(&conn, &run, 0, None).unwrap_err();
-            assert!(err.contains("尚未组装完成"), "{err}");
+            assert!(err.contains("牌组页数已变化"), "{err}");
+        }
+
+        // 页数对得上，但目标页已有手动插入的素材：重试会替换整页、丢掉图片，必须拒绝。
+        {
+            let st = state.lock().unwrap();
+            let conn = st.db.lock().unwrap();
+            let mut deck = five_slide_deck("甲");
+            deck[2]["media_items"] = json!([{ "reference": "media:1", "caption": "架构图" }]);
+            db::update_project_blueprints(&conn, a, &deck.to_string()).unwrap();
+        }
+        let with_media = seed_run(&state, Some(a), true);
+        {
+            let st = state.lock().unwrap();
+            let conn = st.db.lock().unwrap();
+            let run = db::get_generation_run(&conn, with_media).unwrap();
+            let err = plan_page_retry(&conn, &run, 0, None).unwrap_err();
+            assert!(err.contains("手动插入的素材"), "{err}");
+            // 第二页没有素材，仍然可以重试。
+            let plan = plan_page_retry(&conn, &run, 1, None).expect("page 2 has no media");
+            assert_eq!(plan.page.page_title, "第二页");
         }
 
         // 不属于任何项目的运行没有可取的底稿。

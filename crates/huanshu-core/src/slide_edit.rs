@@ -22,6 +22,8 @@ pub const SHARED_TEMPLATE_FIELDS: &[&str] = &[
     "label_tone",
     "image",
     "images",
+    "media_layout",
+    "media_items",
     "placeholder",
     "side_width",
     "badges",
@@ -380,6 +382,7 @@ fn non_chapter(value: &Value) -> bool {
 ///
 /// 新页的章节号继承上一页；上一页是 cover / overview / closing 时**不写** `section`
 /// （`defaults` 里带的 `section` 也要去掉，原版是赋值 `undefined`）。
+/// **有意修改**：`aspect_ratio` 也从上一页继承（原版不继承，新页缺比例字段）。
 /// `active + 1` 越过牌组末尾时插到末尾（JS `splice` 如此），返回的 `active` 仍是 `active + 1`。
 pub fn insert_new_slide(
     schema: &EditorSchema,

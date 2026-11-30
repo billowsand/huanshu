@@ -48,6 +48,31 @@ fn default_font() -> String {
 
 fn default_math_font() -> String {
     slide_typst::DEFAULT_MATH_FONT.to_string()
+
+    /// How many 16:9-sized blocks fit horizontally: 1 / 2 / 3.
+    ///
+    /// Content caps scale with this on wide decks — a 32:9 page has room for
+    /// roughly twice the cards and 48:9 for three times — and the sliders
+    /// (step_flow, process, timeline, …) grow a little more slowly than pure
+    /// multiplication.
+    pub fn wide_factor(self) -> usize {
+        match self {
+            AspectRatio::Ratio16x9 => 1,
+            AspectRatio::Ratio32x9 => 2,
+            AspectRatio::Ratio48x9 => 3,
+        }
+    }
+
+    /// Cap for card-like arrays (`cards`, `points`, `list_items`).
+    pub fn card_limit(self, base: usize) -> usize {
+        base * self.wide_factor()
+    }
+
+    /// Cap for linear sequences (steps, phases, timeline events): they grow by
+    /// two per extra 16:9 block, not by a full multiplication.
+    pub fn sequence_limit(self, base: usize) -> usize {
+        base + 2 * (self.wide_factor() - 1)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -186,6 +211,7 @@ pub enum SlideKind {
     StepFlow,
     Process,
     Compare,
+    Media,
     IssueStack,
     Swot,
     ChartFocus,
@@ -210,6 +236,7 @@ impl SlideKind {
         SlideKind::StepFlow,
         SlideKind::Process,
         SlideKind::Compare,
+        SlideKind::Media,
         SlideKind::IssueStack,
         SlideKind::Swot,
         SlideKind::ChartFocus,
@@ -234,6 +261,7 @@ impl SlideKind {
             SlideKind::StepFlow => "step_flow",
             SlideKind::Process => "process",
             SlideKind::Compare => "compare",
+            SlideKind::Media => "media",
             SlideKind::IssueStack => "issue_stack",
             SlideKind::Swot => "swot",
             SlideKind::ChartFocus => "chart_focus",
@@ -381,6 +409,12 @@ pub struct SlideBlueprint {
     #[serde(default)]
     pub overview_items: Vec<OverviewItem>,
     #[serde(default)]
+    /// `media` 版式的图片排布：auto / right / left / top / bottom / gallery / feature。
+    #[serde(default)]
+    pub media_layout: Option<String>,
+    /// `media` 版式的图片与图注，按展示顺序排列。
+    #[serde(default)]
+    pub media_items: Vec<MediaItem>,
     pub cards: Vec<GridCard>,
     #[serde(default)]
     pub panels: Vec<SpotlightPanel>,
@@ -466,6 +500,7 @@ pub struct OverviewItem {
     pub title: String,
     pub desc: String,
 }
+            .chain(self.media_items.iter().map(|item| item.reference.as_str()))
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GridCard {
@@ -518,6 +553,15 @@ pub struct ListItem {
     pub title: String,
     pub body: String,
 }
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+pub struct MediaItem {
+    /// `media:<id>`、`figure/x.png`、`/figure/x.png` 或 `x.png`，与校验集合同一套写法。
+    pub reference: String,
+    /// 页面内图注；空/缺省 = 不显示。插入时从素材库复制，之后与素材库解耦。
+    #[serde(default)]
+    pub caption: Option<String>,
+}
+
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LayerItem {
@@ -711,6 +755,39 @@ pub struct LayoutPlan {
     pub kind: SlideKind,
     #[serde(deserialize_with = "de_string")]
     pub title: String,
+    /// 本页引用的配图（来自 markdown `![说明](media:12)` / `figure/x.png`，按出现位置归属到
+    /// 小节）。有图的页强制 `media` 版式——否则版式可能换掉、图片静默丢失。
+    /// 尺寸在生成服务里按素材库补齐，供 `media_placement::choose_layout` 决定构图。
+    #[serde(default)]
+    pub images: Vec<PageImage>,
+}
+
+/// 文稿里引用的一张配图。`reference` 是蓝图里的写法（`media:<id>` / `figure/x.png`），
+/// `caption` 取图片 alt 或紧随的斜体图注，`width`/`height` 是素材库里的像素尺寸。
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+pub struct PageImage {
+    pub reference: String,
+    #[serde(default)]
+    pub caption: Option<String>,
+    #[serde(default)]
+    pub width: Option<u32>,
+    #[serde(default)]
+    pub height: Option<u32>,
+}
+
+impl PageImage {
+    /// 宽高比；缺尺寸时按 16:9 估。
+    pub fn ratio(&self) -> f32 {
+        match (self.width, self.height) {
+            (Some(w), Some(h)) if w > 0 && h > 0 => w as f32 / h as f32,
+            _ => 16.0 / 9.0,
+        }
+    }
+
+    /// 位图像素宽度（缺尺寸按 1280 估）。
+    pub fn pixel_width(&self) -> u32 {
+        self.width.unwrap_or(1280)
+    }
     #[serde(default)]
     pub subtitle: Option<String>,
     #[serde(default)]

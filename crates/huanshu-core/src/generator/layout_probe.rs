@@ -18,7 +18,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use crate::assets::AssetCatalog;
 use crate::config::{GenerationConfig, LlmSettings};
 use crate::generator::planning::{
     assign_layouts, derive_page_plans, enrich_one_page_plan, layout_assignment_report,
@@ -80,23 +79,20 @@ async fn layout_probe() {
 
     let started = std::time::Instant::now();
     let sem = Arc::new(tokio::sync::Semaphore::new(config.concurrency.max(1)));
-    let assets = Arc::new(AssetCatalog::from_project_files(&out));
     let handles: Vec<_> = base_plans
         .iter()
         .cloned()
         .map(|page| {
-            let (client, config, doc, assets, sem, out) = (
+            let (client, config, doc, sem, out) = (
                 client.clone(),
                 config.clone(),
                 doc.clone(),
-                assets.clone(),
                 sem.clone(),
                 out.clone(),
             );
             tokio::spawn(async move {
                 let _permit = sem.acquire().await.unwrap();
-                let enriched =
-                    enrich_one_page_plan(&client, &config, &doc, &page, &assets, &out).await;
+                let enriched = enrich_one_page_plan(&client, &config, &doc, &page, &out).await;
                 let candidates =
                     layout_candidates_for_page(&client, &config, &enriched, &out).await;
                 (enriched, candidates)

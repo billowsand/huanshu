@@ -26,6 +26,7 @@
 //!   （订阅回调里拿不到 window，走 `Context::spawn` + `AsyncApp::background_executor`，不是 tokio）。
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -38,13 +39,15 @@ use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::{Disableable as _, IndexPath, Sizable as _, Size, WindowExt as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    div, px, AnyElement, App, Context, Div, Entity, FocusHandle, Focusable as _, KeyDownEvent,
+    div, img, px, AnyElement, App, Context, Div, Entity, FocusHandle, Focusable as _, KeyDownEvent,
     Render, SharedString, Subscription, Task, WeakEntity, Window,
 };
 use huanshu_core::chart_check;
 use huanshu_core::editor_schema::{
     self, EditorField, EditorSchema, KindEntry, ListSectionDef, NestedListDef, ObjectSectionDef,
+    MEDIA_LAYOUTS,
 };
+use huanshu_core::media_placement::{self, MediaInsertMode, MediaItemInput};
 use huanshu_core::preview::PreviewOptions;
 use huanshu_core::services::generation;
 use huanshu_core::slide_edit;
@@ -91,6 +94,16 @@ const CLIP_HINT_H: f32 = 30.0;
 enum KindPickerMode {
     Add,
     Change,
+}
+
+/// 「插入素材」浮层：目标页、已选素材、插入方式。
+#[derive(Clone)]
+struct MediaPicker {
+    page: usize,
+    /// 按点击顺序保存，插入顺序就是它。
+    selected: Vec<i64>,
+    mode: MediaInsertMode,
+    error: Option<String>,
 }
 
 /// 缓存的输入框（单行 `Input` 与多行 `Textarea` 是两种实体）。
@@ -163,6 +176,8 @@ pub struct Step3 {
     advanced_json: bool,
     /// KindPicker 开着时的模式（原版 `showKindPicker` + `kindPickerMode`）。
     kind_picker: Option<KindPickerMode>,
+    /// 「插入素材」浮层。
+    media_picker: Option<MediaPicker>,
 
     // ── 图标助手（原版 `recommendIcon` / `applySuggestedIcon`） ──────────────
     /// 正在推荐的那张卡片的路径（原版 `iconLoadingKey`）。每条出口都复位。
@@ -308,6 +323,7 @@ impl Step3 {
             applying: false,
             advanced_json: false,
             kind_picker: None,
+            media_picker: None,
             icon_loading: None,
             icon_suggestions: HashMap::new(),
             icon_seq: 0,
@@ -344,6 +360,7 @@ impl Step3 {
         self.preview_task = None;
         self.preview_probe = None;
         self.kind_picker = None;
+        self.media_picker = None;
         self.icon_loading = None;
         self.icon_seq += 1;
         self.cancel_chart_check();
@@ -702,6 +719,131 @@ impl Step3 {
         cx.notify();
     }
 
+    // ── 页面素材（插入 / 删除 / 排序 / 拆页） ───────────────────────────────
+
+    /// 默认插入方式：已在图文/聚焦页就追加；图表、封面等只能新建；普通文字页转换。
+    fn default_media_mode(&self, page: usize, cx: &Context<Self>) -> MediaInsertMode {
+        let deck = self.deck(cx);
+        let kind = deck
+            .get(page)
+            .and_then(|slide| slide.get("kind"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        match kind {
+            "media" | "spotlight" => MediaInsertMode::Append,
+            "cover" | "overview" | "closing" | "chart_focus" => MediaInsertMode::NewPageAfter,
+            _ => MediaInsertMode::Convert,
+        }
+    }
+
+    fn open_media_picker(&mut self, page: usize, cx: &mut Context<Self>) {
+        if self.editing_locked(cx) || page >= self.count(cx) {
+            return;
+        }
+        let mode = self.default_media_mode(page, cx);
+        self.media_picker = Some(MediaPicker {
+            page,
+            selected: Vec::new(),
+            mode,
+            error: None,
+        });
+        cx.notify();
+    }
+
+    fn toggle_media_selection(&mut self, id: i64, cx: &mut Context<Self>) {
+        let Some(picker) = self.media_picker.as_mut() else {
+            return;
+        };
+        if let Some(position) = picker.selected.iter().position(|selected| *selected == id) {
+            picker.selected.remove(position);
+        } else {
+            picker.selected.push(id);
+        }
+        picker.error = None;
+        cx.notify();
+    }
+
+    fn confirm_media_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(picker) = self.media_picker.clone() else {
+            return;
+        };
+        let assets = self.model.read(cx).media.clone();
+        let items: Vec<MediaItemInput> = picker
+            .selected
+            .iter()
+            .filter_map(|id| assets.iter().find(|asset| asset.id == *id))
+            .map(|asset| {
+                MediaItemInput::new(
+                    format!("media:{}", asset.id),
+                    media_caption(asset.caption.as_deref(), &asset.original_name),
+                )
+            })
+            .collect();
+        if items.is_empty() {
+            if let Some(picker) = self.media_picker.as_mut() {
+                picker.error = Some("请先选择至少一张图片".to_string());
+            }
+            cx.notify();
+            return;
+        }
+        let deck = self.deck(cx);
+        match media_placement::attach_media(&self.schema, &deck, picker.page, &items, picker.mode) {
+            Ok((edit, _report)) => {
+                self.media_picker = None;
+                self.commit(edit.deck, edit.active, true, window, cx);
+                self.init_draft(cx);
+            }
+            Err(error) => {
+                if let Some(picker) = self.media_picker.as_mut() {
+                    picker.error = Some(error);
+                }
+                cx.notify();
+            }
+        }
+    }
+
+    fn remove_media_at(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editing_locked(cx) {
+            return;
+        }
+        let deck = self.deck(cx);
+        let Some(edit) = media_placement::remove_media(&deck, self.active(cx), index) else {
+            return;
+        };
+        self.commit(edit.deck, edit.active, true, window, cx);
+        self.init_draft(cx);
+    }
+
+    fn move_media_at(
+        &mut self,
+        index: usize,
+        dir: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.editing_locked(cx) {
+            return;
+        }
+        let deck = self.deck(cx);
+        let Some(edit) = media_placement::move_media(&deck, self.active(cx), index, dir) else {
+            return;
+        };
+        self.commit(edit.deck, edit.active, true, window, cx);
+        self.init_draft(cx);
+    }
+
+    fn split_media(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editing_locked(cx) {
+            return;
+        }
+        let deck = self.deck(cx);
+        let Some(edit) = media_placement::split_media_pages(&deck, self.active(cx)) else {
+            return;
+        };
+        self.commit(edit.deck, edit.active, true, window, cx);
+        self.init_draft(cx);
+    }
+
     // ── 键盘 ─────────────────────────────────────────────────────────────────
 
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -711,6 +853,15 @@ impl Step3 {
             && event.keystroke.key.eq_ignore_ascii_case("s")
         {
             self.apply(window, cx);
+            return;
+        }
+        // 插入素材浮层开着时：Esc 关闭，其他按键不处理。
+        if self.media_picker.is_some() {
+            if event.keystroke.key.eq_ignore_ascii_case("escape") {
+                self.media_picker = None;
+                self.focus.focus(window, cx);
+                cx.notify();
+            }
             return;
         }
         // KindPicker 开着时禁第三步键盘。
@@ -1896,6 +2047,562 @@ impl Step3 {
         block.into_any_element()
     }
 
+    /// 页面素材块：图文页可管理本页图片；其他版式给「插入素材」入口。
+    fn media_block(
+        &mut self,
+        draft: &Value,
+        kind: &str,
+        locked: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if kind == "spotlight" {
+            // 旧聚焦页沿用原「图片素材」组（主图 / 图集），不在这里重复。
+            return div().into_any_element();
+        }
+        let c = cx.studio().colors;
+        let page = self.active(cx);
+        let items: Vec<Value> = draft
+            .get("media_items")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let layout = draft
+            .get("media_layout")
+            .and_then(Value::as_str)
+            .unwrap_or("auto")
+            .to_string();
+
+        let mut block = div().flex().flex_col().gap(px(6.0)).child(
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .child(group_label("页面素材", cx))
+                .child(if items.is_empty() {
+                    widgets::chip("0 张".to_string(), Tone2::Muted, cx)
+                } else {
+                    widgets::chip(format!("{} 张", items.len()), Tone2::Primary, cx)
+                })
+                .child(div().flex_1())
+                .child(hint_text(&format!("第 {} 页", page + 1), cx)),
+        );
+
+        if kind == "media" {
+            // 排布方式
+            let mut chips = div().flex().flex_row().flex_wrap().gap(px(4.0));
+            for value in MEDIA_LAYOUTS {
+                let selected = layout == *value;
+                let value = value.to_string();
+                chips = chips.child(
+                    div()
+                        .id(SharedString::from(format!("media-layout-{value}")))
+                        .px(px(7.0))
+                        .py(px(3.0))
+                        .rounded(widgets::radius(cx, 4.0))
+                        .border_1()
+                        .border_color(if selected { c.primary } else { c.border })
+                        .bg(if selected { c.primary_bg } else { c.surface })
+                        .text_size(px(10.5))
+                        .text_color(if selected { c.primary } else { c.muted })
+                        .cursor_pointer()
+                        .child(media_layout_label(&value))
+                        .on_click(cx.listener(move |this, _event, _window, cx| {
+                            this.set_path("media_layout", Value::String(value.clone()), cx);
+                        })),
+                );
+            }
+            block = block.child(chips);
+
+            if items.is_empty() {
+                block = block.child(
+                    div()
+                        .w_full()
+                        .p(px(12.0))
+                        .rounded(widgets::radius(cx, 6.0))
+                        .border_1()
+                        .border_color(c.border)
+                        .bg(c.surface)
+                        .child(hint_text(
+                            "还没有插入素材。点击「添加素材」从素材库选择。",
+                            cx,
+                        )),
+                );
+            } else {
+                let assets = self.model.read(cx).media.clone();
+                let mut grid = div().flex().flex_row().flex_wrap().gap(px(6.0));
+                for (index, item) in items.iter().enumerate() {
+                    let reference = item
+                        .get("reference")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let caption = item
+                        .get("caption")
+                        .and_then(Value::as_str)
+                        .unwrap_or("")
+                        .to_string();
+                    let url = media_reference_url(&reference, &assets);
+                    let caption_path = format!("media_items[{index}].caption");
+                    let remove_path = index;
+                    let left_path = index;
+                    let right_path = index;
+                    let mut card = div()
+                        .w(px(170.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.0))
+                        .p(px(6.0))
+                        .rounded(widgets::radius(cx, 6.0))
+                        .border_1()
+                        .border_color(c.border)
+                        .bg(c.surface);
+                    card = card.child(
+                        div()
+                            .w_full()
+                            .h(px(88.0))
+                            .rounded(widgets::radius(cx, 4.0))
+                            .overflow_hidden()
+                            .bg(c.panel)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(match url {
+                                Some(url) => img(PathBuf::from(url)).size_full().into_any_element(),
+                                None => carbon("image")
+                                    .size(px(22.0))
+                                    .text_color(c.muted)
+                                    .into_any_element(),
+                            }),
+                    );
+                    card = card.child(self.input_element(
+                        &caption_path,
+                        &caption,
+                        Some("图注（可留空）"),
+                        false,
+                        None,
+                        locked,
+                        window,
+                        cx,
+                    ));
+                    card = card.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(2.0))
+                            .child(
+                                widgets::small(widgets::icon_button(
+                                    SharedString::from(format!("media-left-{index}")),
+                                    "chevron-left",
+                                    "前移",
+                                ))
+                                .disabled(locked || index == 0)
+                                .on_click(cx.listener(
+                                    move |this, _event, window, cx| {
+                                        this.move_media_at(left_path, -1, window, cx)
+                                    },
+                                )),
+                            )
+                            .child(
+                                widgets::small(widgets::icon_button(
+                                    SharedString::from(format!("media-right-{index}")),
+                                    "chevron-right",
+                                    "后移",
+                                ))
+                                .disabled(locked || index + 1 >= items.len())
+                                .on_click(cx.listener(
+                                    move |this, _event, window, cx| {
+                                        this.move_media_at(right_path, 1, window, cx)
+                                    },
+                                )),
+                            )
+                            .child(div().flex_1())
+                            .child(
+                                widgets::small(widgets::icon_button(
+                                    SharedString::from(format!("media-remove-{index}")),
+                                    "trash-can",
+                                    "移除",
+                                ))
+                                .disabled(locked)
+                                .on_click(cx.listener(
+                                    move |this, _event, window, cx| {
+                                        this.remove_media_at(remove_path, window, cx)
+                                    },
+                                )),
+                            ),
+                    );
+                    grid = grid.child(card);
+                }
+                block = block.child(grid);
+                if items.len() > 1 {
+                    block = block.child(
+                        div().flex().flex_row().items_center().gap(px(6.0)).child(
+                            widgets::small(widgets::ghost_button("media-split", "拆成多页"))
+                                .icon(carbon("arrows-horizontal"))
+                                .disabled(locked)
+                                .tooltip("每张图单独一页，第一页保留文字")
+                                .on_click(cx.listener(|this, _event, window, cx| {
+                                    this.split_media(window, cx)
+                                })),
+                        ),
+                    );
+                }
+            }
+        } else {
+            // 封面 / 目录 / 结尾与图表页不能转换，只能「在下一页新建」。
+            let hint = match kind {
+                "cover" | "overview" | "closing" => {
+                    "这一页不能插图；插入会在下一页新建一张图文页。"
+                }
+                "chart_focus" => "图表页不能转换；插入会在下一页新建一张图文页。",
+                _ => "本页还不是图文版式；插入时会转换本页或在下一页新建。",
+            };
+            block = block.child(
+                div()
+                    .w_full()
+                    .p(px(10.0))
+                    .rounded(widgets::radius(cx, 6.0))
+                    .border_1()
+                    .border_color(c.border)
+                    .bg(c.surface)
+                    .child(hint_text(hint, cx)),
+            );
+        }
+
+        block = block.child(
+            div().flex().flex_row().items_center().gap(px(6.0)).child(
+                widgets::small(widgets::ghost_button("media-add", "添加素材"))
+                    .icon(carbon("add"))
+                    .disabled(locked)
+                    .on_click(cx.listener(move |this, _event, _window, cx| {
+                        this.open_media_picker(page, cx)
+                    })),
+            ),
+        );
+        block.into_any_element()
+    }
+
+    /// 「插入素材」浮层（盖在第三步上，页面选择与多选都在这里完成）。
+    fn render_media_picker(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(picker) = self.media_picker.clone() else {
+            return div().into_any_element();
+        };
+        let c = cx.studio().colors;
+        let deck = self.deck(cx);
+        let assets = self.model.read(cx).media.clone();
+        let page = picker.page.min(deck.len().saturating_sub(1));
+        let target_kind = deck
+            .get(page)
+            .and_then(|slide| slide.get("kind"))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let can_append = matches!(target_kind.as_str(), "media" | "spotlight");
+        // 旧 spotlight 页也能转成图文页（`media_placement::convert_to_media` 会把主图/图集
+        // 迁进 `media_items`）；封面、目录、结尾与图表页只能「下一页新建」。
+        let can_convert = !matches!(
+            target_kind.as_str(),
+            "cover" | "overview" | "closing" | "chart_focus" | "media"
+        );
+        let target_label = self
+            .schema
+            .kind(&target_kind)
+            .map(|entry| entry.label.clone())
+            .unwrap_or_else(|| target_kind.clone());
+
+        let mut page_chips = div().flex().flex_row().flex_wrap().gap(px(4.0));
+        for (index, slide) in deck.iter().enumerate() {
+            let title = slide
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let disabled = index <= 1 || index + 1 >= deck.len();
+            let selected = index == page;
+            let weak = cx.weak_entity();
+            page_chips = page_chips.child(
+                div()
+                    .id(SharedString::from(format!("media-page-{index}")))
+                    .px(px(7.0))
+                    .py(px(3.0))
+                    .rounded(widgets::radius(cx, 4.0))
+                    .border_1()
+                    .border_color(if selected { c.primary } else { c.border })
+                    .bg(if selected { c.primary_bg } else { c.surface })
+                    .when(disabled, |chip| chip.opacity(0.4))
+                    .text_size(px(10.5))
+                    .text_color(if selected { c.primary } else { c.muted })
+                    .cursor_pointer()
+                    .child(format!("P{} {}", index + 1, truncate_text(&title, 10)))
+                    .on_click(move |_event, window, cx: &mut App| {
+                        if disabled {
+                            return;
+                        }
+                        let _ = weak.update(cx, |this, cx| {
+                            let mode = this.default_media_mode(index, cx);
+                            if let Some(picker) = this.media_picker.as_mut() {
+                                picker.page = index;
+                                picker.mode = mode;
+                                picker.error = None;
+                            }
+                            let _ = window;
+                            cx.notify();
+                        });
+                    }),
+            );
+        }
+
+        let mode_button = |this: &mut Self,
+                           cx: &mut Context<Self>,
+                           label: &'static str,
+                           mode: MediaInsertMode|
+         -> AnyElement {
+            let selected = picker.mode == mode;
+            let _ = this;
+            div()
+                .id(SharedString::from(format!("media-mode-{mode:?}")))
+                .px(px(8.0))
+                .py(px(4.0))
+                .rounded(widgets::radius(cx, 4.0))
+                .border_1()
+                .border_color(if selected { c.primary } else { c.border })
+                .bg(if selected { c.primary_bg } else { c.surface })
+                .text_size(px(10.5))
+                .text_color(if selected { c.primary } else { c.muted })
+                .cursor_pointer()
+                .child(label)
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    if let Some(picker) = this.media_picker.as_mut() {
+                        picker.mode = mode;
+                        picker.error = None;
+                    }
+                    cx.notify();
+                }))
+                .into_any_element()
+        };
+
+        let mut modes = div().flex().flex_row().flex_wrap().gap(px(4.0));
+        if can_append {
+            modes = modes.child(mode_button(self, cx, "追加到本页", MediaInsertMode::Append));
+        }
+        if can_convert {
+            modes = modes.child(mode_button(self, cx, "转换本页", MediaInsertMode::Convert));
+        }
+        modes = modes.child(mode_button(
+            self,
+            cx,
+            "下一页新建",
+            MediaInsertMode::NewPageAfter,
+        ));
+        // 转换是有损的：说清楚会保留什么、丢什么（原版没有按页插图，这条是新写的）。
+        let convert_note = (picker.mode == MediaInsertMode::Convert).then(|| {
+            hint_text(
+                &format!(
+                    "「{target_label}」会改为「图文」：保留标题、副标题、说明、页脚与最多 4 条要点，其余结构（卡片、面板等）会丢弃；原页不再保留。"
+                ),
+                cx,
+            )
+        });
+
+        let mut asset_grid = div().flex().flex_row().flex_wrap().gap(px(6.0));
+        for asset in &assets {
+            if asset.media_type != "image" {
+                continue;
+            }
+            let id = asset.id;
+            let selected = picker.selected.contains(&id);
+            let used = media_placement::media_usage(&deck, &format!("media:{id}"))
+                .into_iter()
+                .map(|index| format!("P{}", index + 1))
+                .collect::<Vec<_>>();
+            let name = truncate_text(&asset.original_name, 14);
+            let mut card = div()
+                .id(SharedString::from(format!("media-pick-{id}")))
+                .w(px(118.0))
+                .flex()
+                .flex_col()
+                .gap(px(3.0))
+                .p(px(5.0))
+                .rounded(widgets::radius(cx, 5.0))
+                .border_1()
+                .border_color(if selected { c.primary } else { c.border })
+                .bg(if selected { c.primary_bg } else { c.surface })
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    this.toggle_media_selection(id, cx)
+                }));
+            card = card.child(
+                div()
+                    .w_full()
+                    .h(px(78.0))
+                    .rounded(widgets::radius(cx, 4.0))
+                    .overflow_hidden()
+                    .bg(c.panel)
+                    .child(img(PathBuf::from(&asset.url)).size_full()),
+            );
+            card = card.child(
+                div()
+                    .truncate()
+                    .text_size(px(10.0))
+                    .text_color(c.text)
+                    .child(name),
+            );
+            if !used.is_empty() {
+                card = card.child(
+                    div()
+                        .truncate()
+                        .text_size(px(9.0))
+                        .text_color(c.muted)
+                        .child(format!("已用于 {}", used.join(" / "))),
+                );
+            }
+            asset_grid = asset_grid.child(card);
+        }
+
+        let error = picker.error.clone();
+        let selected_count = picker.selected.len();
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(gpui_kit::rgba(0x00000073))
+            .child(
+                div()
+                    .w(px(760.0))
+                    .max_h(px(720.0))
+                    .flex()
+                    .flex_col()
+                    .rounded(widgets::radius(cx, 8.0))
+                    .border_1()
+                    .border_color(c.border)
+                    .bg(c.panel)
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(8.0))
+                            .px(px(14.0))
+                            .py(px(10.0))
+                            .border_b_1()
+                            .border_color(c.border)
+                            .child(
+                                div()
+                                    .text_size(px(13.0))
+                                    .text_color(c.text)
+                                    .child("插入素材"),
+                            )
+                            .child(div().flex_1())
+                            .child(
+                                widgets::small(widgets::icon_button(
+                                    "media-close",
+                                    "close",
+                                    "关闭",
+                                ))
+                                .on_click(cx.listener(
+                                    |this, _event, _window, cx| {
+                                        this.media_picker = None;
+                                        cx.notify();
+                                    },
+                                )),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(8.0))
+                            .p(px(14.0))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(6.0))
+                                    .child(group_label("目标页", cx))
+                                    .child(div().flex_1())
+                                    .child(hint_text("封面 / 目录 / 结尾不可插入", cx)),
+                            )
+                            .child(
+                                div()
+                                    .id("media-pages")
+                                    .max_h(px(88.0))
+                                    .overflow_y_scroll()
+                                    .w_full()
+                                    .child(page_chips),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(6.0))
+                                    .child(group_label("插入方式", cx))
+                                    .child(modes),
+                            )
+                            .children(convert_note)
+                            .child(
+                                div()
+                                    .id("media-assets")
+                                    .max_h(px(300.0))
+                                    .overflow_y_scroll()
+                                    .w_full()
+                                    .child(asset_grid),
+                            )
+                            .child(if let Some(error) = error {
+                                div().text_size(px(10.5)).text_color(c.error).child(error)
+                            } else {
+                                hint_text(
+                                    if selected_count == 0 {
+                                        "选择一张或多张图片；图注取自素材库，可稍后在右栏修改。"
+                                    } else {
+                                        "已选图片会按点击顺序排列。"
+                                    },
+                                    cx,
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_end()
+                            .gap(px(8.0))
+                            .px(px(14.0))
+                            .py(px(10.0))
+                            .border_t_1()
+                            .border_color(c.border)
+                            .child(widgets::ghost_button("media-cancel", "取消").on_click(
+                                cx.listener(|this, _event, _window, cx| {
+                                    this.media_picker = None;
+                                    cx.notify();
+                                }),
+                            ))
+                            .child(
+                                widgets::primary_button(
+                                    "media-confirm",
+                                    format!("插入 {selected_count} 张"),
+                                )
+                                .disabled(selected_count == 0)
+                                .on_click(cx.listener(
+                                    |this, _event, window, cx| {
+                                        this.confirm_media_picker(window, cx)
+                                    },
+                                )),
+                            ),
+                    ),
+            )
+            .into_any_element()
+    }
+
     /// 右栏表单（顺序与文案逐字照原版 `Step3Editor.vue` 的模板）。
     fn render_form(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let c = cx.studio().colors;
@@ -1915,7 +2622,10 @@ impl Step3 {
             .schema
             .simple_fields
             .iter()
-            .filter(|field| entry.fields.contains(&field.key))
+            .filter(|field| {
+                entry.fields.contains(&field.key)
+                    && !(kind == "media" && field.key == "media_layout")
+            })
             .cloned()
             .collect();
         let list_sections: Vec<ListSectionDef> = self.schema.list_sections(&kind).to_vec();
@@ -2182,8 +2892,14 @@ impl Step3 {
             column = column.child(group);
         }
 
+        // ⑤b 页面素材：图文页的缩略图、排布、排序、拆页；其他版式给一个插入入口。
+        column = column.child(self.media_block(&draft, &kind, locked, window, cx));
+
         // ⑥ 列表区
         for def in &list_sections {
+            if kind == "media" && def.key == "media_items" {
+                continue;
+            }
             // issue_stack 的 cards 区上方那句提示按张数二选一（逐字照原版）。
             let hint = (kind == "issue_stack" && def.key == "cards")
                 .then(|| issue_stack_hint(&draft, &def.key));
@@ -2422,6 +3138,22 @@ impl Step3 {
             .kind(&kind)
             .map(|entry| entry.label.clone())
             .unwrap_or_else(|| kind.clone());
+        let media_count = slide
+            .get("media_items")
+            .and_then(Value::as_array)
+            .map(|items| items.len())
+            .unwrap_or(0)
+            + slide
+                .get("images")
+                .and_then(Value::as_array)
+                .map(|images| images.len())
+                .unwrap_or(0)
+            + usize::from(slide.get("image").and_then(Value::as_str).is_some());
+        let meta = if media_count > 0 {
+            format!("{label} · {media_count} 张图")
+        } else {
+            label
+        };
         // 行尾垃圾桶**只在悬停该行时显示**（原版 `.edit-slide-row:hover .edit-row-del`；
         // GPUI 用 `group` + `group_hover` 做同一件事），只剩一页时不显示（原版 `disabled` 且透明）。
         let group = SharedString::from(format!("slide-row-{index}"));
@@ -2464,7 +3196,21 @@ impl Step3 {
                             .text_color(c.text)
                             .child(title),
                     )
-                    .child(div().text_size(px(10.0)).text_color(c.muted).child(label)),
+                    .child(div().text_size(px(10.0)).text_color(c.muted).child(meta)),
+            )
+            .child(
+                widgets::small(widgets::icon_button(
+                    SharedString::from(format!("media-row-{index}")),
+                    "image",
+                    "插入素材",
+                ))
+                .disabled(locked)
+                .opacity(0.0)
+                .group_hover(group.clone(), |style| style.opacity(1.0))
+                .on_click(cx.listener(move |this, _event, _window, cx| {
+                    cx.stop_propagation();
+                    this.open_media_picker(index, cx)
+                })),
             )
             .child(
                 widgets::small(widgets::icon_button(
@@ -2489,6 +3235,55 @@ impl Step3 {
             .on_click(cx.listener(move |this, _event, window, cx| this.select(index, window, cx)))
             .into_any_element()
     }
+}
+
+fn truncate_text(text: &str, limit: usize) -> String {
+    let mut out: String = text.trim().chars().take(limit).collect();
+    if text.trim().chars().count() > limit {
+        out.push('…');
+    }
+    out
+}
+
+/// 图文版式的下拉文案（`media_layout` 的取值本身写给 JSON，界面显示中文）。
+fn media_layout_label(value: &str) -> &'static str {
+    match value {
+        "auto" => "自动",
+        "right" => "文左图右",
+        "left" => "图左文右",
+        "top" => "文上图下",
+        "bottom" => "图上文下",
+        "gallery" => "纯图",
+        "feature" => "主图+缩略",
+        _ => "自动",
+    }
+}
+
+/// `media:<id>` → 本地文件路径；项目文件引用没有素材库 URL，返回 `None` 显示图标。
+fn media_reference_url(
+    reference: &str,
+    assets: &[huanshu_core::services::media::MediaAssetResponse],
+) -> Option<String> {
+    let id = reference.strip_prefix("media:")?.parse::<i64>().ok()?;
+    assets
+        .iter()
+        .find(|asset| asset.id == id)
+        .map(|asset| asset.url.clone())
+}
+
+/// 图注回退：素材库图注 → 去掉扩展名的原文件名。
+fn media_caption(caption: Option<&str>, original_name: &str) -> Option<String> {
+    caption
+        .map(str::trim)
+        .filter(|caption| !caption.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            let stem = original_name
+                .rsplit_once('.')
+                .map(|(stem, _)| stem)
+                .unwrap_or(original_name);
+            (!stem.trim().is_empty()).then(|| stem.to_string())
+        })
 }
 
 /// 当前页的克隆（原版 `blueprints[activeSlide]`）。
@@ -3192,10 +3987,12 @@ impl Render for Step3 {
                 }),
             )
             .size_full()
+            .relative()
             .flex()
             .flex_row()
             .child(list)
             .child(stage)
             .child(panel)
+            .child(self.render_media_picker(cx))
     }
 }

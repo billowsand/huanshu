@@ -194,19 +194,78 @@
   align(center, txt(ctx, "caption", ctx.ty.caption, 1.5, rich(value)))
 }
 
+// Left title column of a wide (32:9 / 48:9) content page.
+//
+// A 16:9 header leaves two thirds of an ultra-wide canvas empty: the title is
+// one line at the top and the body sits under it with the full width. On wide
+// aspects `content-page` moves the header into its own 16:9-ish column and the
+// body gets the rest — the page reads as two slides side by side, and the body
+// no longer has to be stretched to the whole canvas.
+#let lead-column(ctx, slide, width, height) = {
+  let th = ctx.theme
+  let section = slide.at("section", default: none)
+  let subtitle = slide.at("subtitle", default: none)
+  let build(f) = {
+    if has(section) {
+      txt(ctx, "number", ctx.ty.meta * f, 1.4, section, fill: th.primary, tracking: 0.08em)
+      v(10 * px * f)
+    }
+    txt(
+      ctx,
+      "title",
+      ctx.ty.title * 1.08 * f,
+      1.18,
+      slide.title,
+      tracking: th.tracking.title,
+    )
+    v(0.7 * rem * f)
+    divider-line(ctx, 72 * px, height: 2 * px)
+    if has(subtitle) {
+      v(1.1 * rem * f)
+      txt(ctx, "subtitle", ctx.ty.subtitle * f, 1.5, subtitle, fill: th.muted)
+    }
+  }
+  block(
+    width: width,
+    height: height,
+    fit-height(width, height, build, slide-index: ctx.index, center: true),
+  )
+}
+
 // The standard content page: header on top, optional footnote at the bottom,
 // and `body(width, height)` laid out in exactly the space left between them.
-#let content-page(ctx, slide, body, footer: none, footer-gap: 16, subtitle-gap: 8, gap-after-header: 0) = layout(size => {
-  let header = block(width: size.width, slide-header(ctx, slide, subtitle-gap: subtitle-gap))
+//
+// On 32:9 / 48:9 the header becomes a left column and `body` gets the remaining
+// width and full height (`lead: false` keeps the classic top header for layouts
+// that already split the page themselves, e.g. media).
+#let content-page(ctx, slide, body, footer: none, footer-gap: 16, subtitle-gap: 8, gap-after-header: 0, lead: true) = layout(size => {
   let foot = footnote-line(ctx, footer, gap: footer-gap)
-  let header-h = measure(header).height
   let foot-h = if foot == none { 0pt } else { measure(block(width: size.width, foot)).height }
-  let avail = size.height - header-h - foot-h - gap-after-header * px
-  section-num(ctx, slide.at("section", default: none))
-  header
-  v(gap-after-header * px)
-  block(width: size.width, height: avail, body(size.width, avail))
-  foot
+  let aspect = aspect-of(ctx)
+  if lead and aspect != "ratio_16x9" {
+    let share = if aspect == "ratio_48x9" { 0.22 } else { 0.28 }
+    let lead-w = size.width * share
+    let gutter = 24 * px
+    let body-w = size.width - lead-w - gutter
+    let avail = size.height - foot-h
+    section-num(ctx, slide.at("section", default: none))
+    grid(
+      columns: (lead-w, body-w),
+      column-gutter: gutter,
+      lead-column(ctx, slide, lead-w, avail),
+      block(width: body-w, height: avail, body(body-w, avail)),
+    )
+    foot
+  } else {
+    let header = block(width: size.width, slide-header(ctx, slide, subtitle-gap: subtitle-gap))
+    let header-h = measure(header).height
+    let avail = size.height - header-h - foot-h - gap-after-header * px
+    section-num(ctx, slide.at("section", default: none))
+    header
+    v(gap-after-header * px)
+    block(width: size.width, height: avail, body(size.width, avail))
+    foot
+  }
 })
 
 // Paper card used by `.glass-card` under this theme.

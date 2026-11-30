@@ -97,6 +97,10 @@ const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../typst/layouts/spotlight.typ"),
     ),
     (
+        "/layouts/media.typ",
+        include_str!("../typst/layouts/media.typ"),
+    ),
+    (
         "/layouts/section-intro.typ",
         include_str!("../typst/layouts/section-intro.typ"),
     ),
@@ -173,6 +177,7 @@ pub const SUPPORTED_KINDS: &[&str] = &[
     "compare",
     "swot",
     "spotlight",
+    "media",
     "section_intro",
     "issue_stack",
     "closing",
@@ -227,11 +232,8 @@ const PLATFORM_CJK_FALLBACKS: &[&str] = &[];
 const PLATFORM_CJK_FALLBACKS: &[&str] = &["Hiragino Sans GB", "Heiti SC", "Songti SC"];
 /// Linux 上的常见中文字体（Debian/Ubuntu 是 Noto，Arch 系还有文泉驿与霞鹜文楷）。
 #[cfg(target_os = "linux")]
-const PLATFORM_CJK_FALLBACKS: &[&str] = &[
-    "Source Han Sans SC",
-    "WenQuanYi Micro Hei",
-    "LXGW WenKai",
-];
+const PLATFORM_CJK_FALLBACKS: &[&str] =
+    &["Source Han Sans SC", "WenQuanYi Micro Hei", "LXGW WenKai"];
 
 /// Theme ids with a Typst token file under `typst/themes/`; unknown ids fall
 /// back to `light-notes` (see `themes` in `typst/main.typ`).

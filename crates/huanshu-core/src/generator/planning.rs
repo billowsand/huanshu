@@ -6,7 +6,6 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-use crate::assets::AssetCatalog;
 use crate::generator::candidate_parsing::parse_layout_candidates;
 use crate::generator::layout_rules::{
     ineligibility, is_eligible, prompt_rules, UNIVERSAL_CONTENT_KINDS,
@@ -69,6 +68,7 @@ pub fn derive_page_plans(doc: &ParsedDocument, granularity: HeadingLevel) -> Vec
                     None,
                     &sec.paragraphs,
                     &sec.charts,
+                    &sec.images,
                 );
                 stamp_chapter(&mut pages[first..], chapter);
             }
@@ -85,6 +85,7 @@ pub fn derive_page_plans(doc: &ParsedDocument, granularity: HeadingLevel) -> Vec
                         None,
                         &sec.paragraphs,
                         &sec.charts,
+                        &sec.images,
                     );
                 } else {
                     // H2 with H3 children: check whether the H2 itself has substantive intro text.
@@ -99,6 +100,7 @@ pub fn derive_page_plans(doc: &ParsedDocument, granularity: HeadingLevel) -> Vec
                             None,
                             &sec.paragraphs,
                             &sec.charts,
+                            &sec.images,
                         );
                     } else {
                         pages.push(build_summary_page(global_idx, sec));
@@ -121,6 +123,7 @@ pub fn derive_page_plans(doc: &ParsedDocument, granularity: HeadingLevel) -> Vec
                             Some(&sub.title),
                             &sub.paragraphs,
                             &sub.charts,
+                            &sub.images,
                         );
                     }
                 }
@@ -171,8 +174,6 @@ struct PageSignalPatch {
     argument_mode: Option<String>,
     #[serde(default)]
     density: Option<String>,
-    #[serde(default)]
-    preferred_assets: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -185,11 +186,7 @@ struct OverviewSummaryItem {
     desc: String,
 }
 
-fn merge_page_signal_patch(
-    base: &PagePlan,
-    patch: &PageSignalPatch,
-    assets: &AssetCatalog,
-) -> PagePlan {
+fn merge_page_signal_patch(base: &PagePlan, patch: &PageSignalPatch) -> PagePlan {
     let patch_page_id = patch
         .page_id
         .as_deref()
@@ -256,17 +253,8 @@ fn merge_page_signal_patch(
     merged.density = normalized_enum(patch.density.as_deref(), &["low", "medium", "high"])
         .map(str::to_string)
         .or_else(|| merged.density.clone());
-    merged.preferred_assets = normalize_preferred_assets(patch.preferred_assets.as_deref(), assets);
-    if merged.preferred_assets.is_empty() {
-        // The placement pass already read the article together with each image. When the
-        // model named no asset for this page, fall back to the ones matched to it.
-        merged.preferred_assets = assets
-            .placements_for(&merged.page_id)
-            .into_iter()
-            .map(|placement| placement.reference.clone())
-            .take(2)
-            .collect();
-    }
+    // Images are placed by the user in the editor, never selected during generation.
+    merged.preferred_assets.clear();
 
     if merged.key_points.is_empty() {
         merged.key_points = base.key_points.clone();
@@ -305,19 +293,6 @@ fn normalize_key_points(value: Option<&[String]>) -> Option<Vec<String>> {
     }
 }
 
-/// Keep up to two references that really exist in the catalogue. The model is free to
-/// invent them, so anything unknown is dropped rather than carried into the blueprint.
-fn normalize_preferred_assets(value: Option<&[String]>, assets: &AssetCatalog) -> Vec<String> {
-    value
-        .into_iter()
-        .flat_map(|items| items.iter())
-        .map(|item| item.trim())
-        .filter(|item| !item.is_empty() && assets.contains(*item))
-        .take(2)
-        .map(str::to_string)
-        .collect()
-}
-
 /// Build a section_summary PagePlan for an H2 that has H3 children.
 fn build_summary_page(idx: usize, sec: &Section) -> PagePlan {
     let subsection_titles: Vec<String> = sec.subsections.iter().map(|s| s.title.clone()).collect();
@@ -347,6 +322,7 @@ fn build_summary_page(idx: usize, sec: &Section) -> PagePlan {
         page_role: Some("section_summary".to_string()),
         section_number: None,
         chart: None,
+        images: Vec::new(),
     }
 }
 
@@ -361,6 +337,7 @@ fn build_content_page(
     page_title: &str,
     paragraphs: &[String],
     chart: Option<crate::types::ChartSpec>,
+    images: &[crate::types::PageImage],
 ) -> PagePlan {
     let text = paragraphs.join("\n\n");
     let (content_shape, argument_mode, density, object_count) = infer_signals(paragraphs);
@@ -390,6 +367,7 @@ fn build_content_page(
         page_role: Some("content".to_string()),
         section_number: None,
         chart,
+        images: images.to_vec(),
     }
 }
 
@@ -412,6 +390,7 @@ fn push_text_unit(
     subsection_title: Option<&str>,
     paragraphs: &[String],
     charts: &[crate::types::ChartSpec],
+    images: &[crate::types::PageImage],
 ) {
     let page_title = subsection_title.unwrap_or(section_title);
     let split = content_units(&paragraphs.join("\n")) > CHART_PAGE_SPLIT_UNITS;
@@ -426,6 +405,7 @@ fn push_text_unit(
         page_title,
         paragraphs,
         inline,
+        images,
     ));
     *global_idx += 1;
     append_chart_pages(
@@ -471,6 +451,7 @@ fn build_chart_page(
         page_role: Some("content".to_string()),
         section_number: None,
         chart: Some(chart),
+        images: Vec::new(),
     }
 }
 
@@ -718,6 +699,8 @@ pub async fn assemble_slides(
         label_tone: None,
         image: None,
         images: Vec::new(),
+        media_layout: None,
+        media_items: Vec::new(),
         chart: None,
         placeholder: None,
         side_width: None,
@@ -771,7 +754,12 @@ pub async fn make_overview_slide(
         .enumerate()
         .map(|(idx, section)| OverviewItem {
             number: chapter_number(idx),
-            title: summarize(&section.title, 18),
+            // Wide decks put more sections per row and give each card more
+            // width, so the overview can keep more of a long heading.
+            title: summarize(
+                &section.title,
+                18 + 6 * (config.aspect_ratio.wide_factor() - 1),
+            ),
             desc: summarize(
                 &clean_model_text(
                     section_descs
@@ -779,10 +767,25 @@ pub async fn make_overview_slide(
                         .map(String::as_str)
                         .unwrap_or("待补充"),
                 ),
-                16,
+                16 + 8 * (config.aspect_ratio.wide_factor() - 1),
             ),
         })
         .collect::<Vec<_>>();
+
+    // 目录页的页脚说明章节层次本身；一句「先由模型拆页」对听众没有信息量。
+    let overview_note = if doc.sections.len() >= 3 {
+        Some(format!(
+            "{} 个部分：{}",
+            doc.sections.len(),
+            doc.sections
+                .iter()
+                .map(|section| section.title.as_str())
+                .collect::<Vec<_>>()
+                .join("、")
+        ))
+    } else {
+        Some("先由模型拆成逐页内容，再由模型选择组件并生成最终幻灯片。".to_string())
+    };
 
     SlideBlueprint {
         layers_title: None,
@@ -795,11 +798,13 @@ pub async fn make_overview_slide(
         subtitle: None,
         badge: None,
         accent: None,
-        note: Some("先由模型拆成逐页内容，再由模型选择组件并生成最终幻灯片。".to_string()),
+        note: overview_note,
         label: None,
         label_tone: None,
         image: None,
         images: Vec::new(),
+        media_layout: None,
+        media_items: Vec::new(),
         chart: None,
         placeholder: None,
         side_width: None,
@@ -842,6 +847,8 @@ pub fn make_closing_slide(model: &str, aspect_ratio: AspectRatio) -> SlideBluepr
         label_tone: None,
         image: None,
         images: Vec::new(),
+        media_layout: None,
+        media_items: Vec::new(),
         chart: None,
         placeholder: None,
         side_width: None,
@@ -948,23 +955,31 @@ pub async fn enrich_one_page_plan(
     config: &GenerationConfig,
     doc: &ParsedDocument,
     base_plan: &PagePlan,
-    assets: &AssetCatalog,
     debug_dir: &Path,
 ) -> PagePlan {
     let idx = base_plan.page_id.parse::<usize>().unwrap_or(0);
     let prefix = format!("01-page-{:02}-enrich", idx);
 
     let system = "You enrich a deterministic slide page plan for a Chinese Slidev deck. Return strict JSON only.";
-    // The catalogue lists `media:<id>` entries together with their captions and pixel
-    // sizes, so the model can pick an image that actually matches the page.
-    let asset_section = assets
-        .prompt_section_for(&base_plan.page_id)
-        .unwrap_or_else(|| "Available image assets: none for this project.".to_string());
+    // Wide decks have room for more points per page; `key_points` also feeds the
+    // layout rules (step_flow ≤4 / process ≥5), so a 32:9 page may legitimately
+    // carry 5-8 points.
+    let key_points_range = match config.aspect_ratio {
+        crate::types::AspectRatio::Ratio16x9 => "1-6",
+        crate::types::AspectRatio::Ratio32x9 => "3-8",
+        crate::types::AspectRatio::Ratio48x9 => "4-10",
+    };
+    let canvas = if config.aspect_ratio == crate::types::AspectRatio::Ratio16x9 {
+        String::new()
+    } else {
+        format!(
+            "\n- Canvas: this deck is ultra-wide; extract as much of the source excerpt as the page can hold (up to {key_points_range} key_points, each a complete short sentence)."
+        )
+    };
     let user = format!(
-        "Document title: {}\n\nPage plan to enrich:\n{}\n\n{}\n\nEnrich only these fields:\n- objective: one concise Chinese sentence describing the communication goal.\n- key_points: 1-6 short Chinese bullet-like points capturing the page's actual content.\n- takeaway: optional one-line takeaway in Chinese.\n- content_shape: one of overview, summary, comparison, architecture, timeline, workflow, matrix.\n- layout_intent: short English phrase describing the ideal visual arrangement.\n- visual_need: one of text_only, image_optional, image_required.\n- object_count: one of single, pair, multi.\n- argument_mode: one of parallel, sequential, layered, summary, evidence, causal, warning.\n- density: one of low, medium, high.\n- preferred_assets: zero to two references copied verbatim from the available image assets list; those are the only valid values.\n\nRules:\n- Preserve page_id exactly.\n- Use the page's source_excerpt and headings as the primary evidence.\n- key_points must be faithful to the source and not generic filler.\n- Only choose an asset that genuinely illustrates this page; otherwise return an empty preferred_assets array.\n- Never invent an asset reference.\n\nReturn JSON: {{\"pages\": [{{...}}]}}",
+        "Document title: {}\n\nPage plan to enrich:\n{}\n\nEnrich only these fields:\n- objective: one concise Chinese sentence describing the communication goal.\n- key_points: {key_points_range} short Chinese bullet-like points capturing the page's actual content.\n- takeaway: optional one-line takeaway in Chinese.\n- content_shape: one of overview, summary, comparison, architecture, timeline, workflow, matrix.\n- layout_intent: short English phrase describing the ideal visual arrangement.\n- visual_need: one of text_only, image_optional, image_required.\n- object_count: one of single, pair, multi.\n- argument_mode: one of parallel, sequential, layered, summary, evidence, causal, warning.\n- density: one of low, medium, high.{canvas}\n\nRules:\n- Preserve page_id exactly.\n- Use the page's source_excerpt and headings as the primary evidence.\n- key_points must be faithful to the source and not generic filler.\n\nReturn JSON: {{\"pages\": [{{...}}]}}",
         doc.title,
         serde_json::to_string_pretty(base_plan).unwrap_or_default(),
-        asset_section,
     );
 
     let _ = write_debug(debug_dir, &format!("{prefix}.system.txt"), system);
@@ -981,7 +996,7 @@ pub async fn enrich_one_page_plan(
                         &serde_json::to_string_pretty(&resp).unwrap_or_default(),
                     );
                     if let Some(patch) = resp.pages.into_iter().next() {
-                        return merge_page_signal_patch(base_plan, &patch, assets);
+                        return merge_page_signal_patch(base_plan, &patch);
                     }
                 }
                 Err(e) => eprintln!("parse error enriching page {}: {e}", base_plan.page_id),
@@ -1087,10 +1102,20 @@ fn forced_kind_reason(page_plan: &PagePlan) -> Option<(SlideKind, &'static str)>
             "section_summary page always uses section_intro",
         ));
     }
-    page_plan.chart.is_some().then_some((
-        SlideKind::ChartFocus,
-        "page with a ```chart block always uses chart_focus",
-    ))
+    if page_plan.chart.is_some() {
+        return Some((
+            SlideKind::ChartFocus,
+            "page with a ```chart block always uses chart_focus",
+        ));
+    }
+    // 文稿里给这一页配了图：只有 media 版式渲染图片，换别的模板等于静默丢图。
+    if !page_plan.images.is_empty() {
+        return Some((
+            SlideKind::Media,
+            "page with author-supplied images always uses media",
+        ));
+    }
+    None
 }
 
 /// Drop kinds the eligibility table rules out, collapse duplicate kinds (keeping the higher
@@ -1550,7 +1575,23 @@ mod tests {
     }
 
     fn content_page(idx: usize) -> PagePlan {
-        build_content_page(idx, "章节", None, &format!("页面{idx}"), &[], None)
+        build_content_page(idx, "章节", None, &format!("页面{idx}"), &[], None, &[])
+    }
+
+    #[test]
+    fn a_page_with_images_is_forced_to_media() {
+        let mut page = content_page(3);
+        page.images = vec![crate::types::PageImage {
+            reference: "media:1".to_string(),
+            caption: Some("界面截图".to_string()),
+            width: Some(1280),
+            height: Some(720),
+        }];
+        assert_eq!(forced_kind(&page), Some(SlideKind::Media));
+        assert_eq!(
+            fallback_kind(&page, AspectRatio::Ratio32x9),
+            SlideKind::Media
+        );
     }
 
     fn summary_page(idx: usize) -> PagePlan {
@@ -1558,12 +1599,14 @@ mod tests {
             title: "实施路径".to_string(),
             paragraphs: Vec::new(),
             charts: Vec::new(),
+            images: Vec::new(),
             subsections: ["阶段一", "阶段二"]
                 .iter()
                 .map(|title| Subsection {
                     title: title.to_string(),
                     paragraphs: Vec::new(),
                     charts: Vec::new(),
+                    images: Vec::new(),
                 })
                 .collect(),
         };
@@ -2043,74 +2086,6 @@ mod tests {
         assert_eq!(slide.section.as_deref(), Some("03"));
     }
 
-    fn media_asset(id: i64) -> crate::db::MediaAsset {
-        crate::db::MediaAsset {
-            id,
-            project_id: 1,
-            slide_index: None,
-            filename: format!("{id}.png"),
-            original_name: format!("图{id}.png"),
-            media_type: "image".to_string(),
-            mime_type: Some("image/png".to_string()),
-            storage_path: format!("projects/1/images/{id}.png"),
-            caption: Some("架构图".to_string()),
-            description: None,
-            file_size: None,
-            width: Some(1920),
-            height: Some(1080),
-            created_at: 0,
-        }
-    }
-
-    #[test]
-    fn matched_images_seed_preferred_assets_without_overriding_the_model() {
-        let page = content_page(1);
-        let mut catalog = AssetCatalog::collect(
-            std::path::Path::new("no-such-project-dir"),
-            &[media_asset(5), media_asset(6)],
-        );
-        catalog.set_placements(vec![crate::assets::MediaPlacement {
-            media_id: 5,
-            reference: "media:5".to_string(),
-            page_id: Some(page.page_id.clone()),
-            purpose: "佐证核心能力".to_string(),
-            caption: None,
-        }]);
-
-        // The model named nothing: the image matched to this page is used.
-        let silent = serde_json::from_value::<PageSignalPatch>(serde_json::json!({
-            "page_id": page.page_id.clone(),
-            "preferred_assets": [],
-        }))
-        .unwrap();
-        assert_eq!(
-            merge_page_signal_patch(&page, &silent, &catalog).preferred_assets,
-            vec!["media:5".to_string()]
-        );
-
-        // A choice the model did make still wins over the seed.
-        let chosen = serde_json::from_value::<PageSignalPatch>(serde_json::json!({
-            "page_id": page.page_id.clone(),
-            "preferred_assets": ["media:6"],
-        }))
-        .unwrap();
-        assert_eq!(
-            merge_page_signal_patch(&page, &chosen, &catalog).preferred_assets,
-            vec!["media:6".to_string()]
-        );
-
-        // With no placement for this page, nothing is invented.
-        let catalog_without_match = AssetCatalog::collect(
-            std::path::Path::new("no-such-project-dir"),
-            &[media_asset(5)],
-        );
-        assert!(
-            merge_page_signal_patch(&page, &silent, &catalog_without_match)
-                .preferred_assets
-                .is_empty()
-        );
-    }
-
     #[test]
     fn schema_hints_do_not_suggest_a_section_value() {
         for rule in crate::generator::layout_rules::LAYOUT_RULES {
@@ -2225,8 +2200,7 @@ mod tests {
             "visual_need": "text_only",
         }))
         .unwrap();
-        let catalog = AssetCatalog::collect(std::path::Path::new("no-such-project-dir"), &[]);
-        let merged = merge_page_signal_patch(&page, &patch, &catalog);
+        let merged = merge_page_signal_patch(&page, &patch);
         assert_eq!(merged.visual_need.as_deref(), Some("chart"));
         assert!(merged.chart.is_some());
     }

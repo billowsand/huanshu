@@ -88,6 +88,7 @@ fn list_schema(def: &ListSectionDef) -> Value {
         "overview_items" => &["number", "title", "desc"],
         "cards" | "panels" | "steps" => &["title"],
         "left_items" | "list_items" | "points" => &["title", "body"],
+        "media_items" => &["reference"],
         "layers" => &["title", "meta"],
         "ranking" => &["index", "label", "meta"],
         "center_items" => &["title", "desc"],

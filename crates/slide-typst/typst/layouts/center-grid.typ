@@ -91,10 +91,58 @@
   }
 }
 
-#let render(ctx, slide) = layout(size => fit-height(
-  size.width,
-  size.height,
-  f => column(ctx, slide, size.width, f),
-  slide-index: ctx.index,
-  center: true,
-))
+// Hero column of a wide page: badge, title, accent, rule and footer stacked on
+// the left, while the tiles take the right half of the canvas.
+#let hero-column(ctx, slide, width, height, f) = {
+  let th = ctx.theme
+  let badge = slide.at("badge", default: none)
+  let accent = slide.at("accent", default: none)
+  let footer = slide.at("footer", default: none)
+  let title-line(value, fill) = txt(
+    ctx,
+    "title",
+    ctx.ty.title * f,
+    1.18,
+    value,
+    fill: fill,
+    tracking: th.tracking.title,
+  )
+  block(width: width, height: height, stack(
+    spacing: 16 * px * f,
+    tag-pill(ctx, if has(badge) { badge } else { "总结" }, size: ctx.ty.subtitle * f),
+    title-line(slide.title, th.ink),
+    ..if has(accent) {
+      (title-line(accent, if is-terminal(ctx) or is-glass(ctx) { th.ink } else { th.primary }),)
+    },
+    divider-line(ctx, calc.min(200 * px, width), height: 2 * px, faded: true),
+    ..if has(footer) {
+      (txt(ctx, "caption", ctx.ty.meta * f, 1.45, rich(footer)),)
+    },
+  ))
+}
+
+#let render(ctx, slide) = layout(size => {
+  let aspect = aspect-of(ctx)
+  let items = slide.at("center_items", default: ())
+  let items = if items == none { () } else { items }
+  if aspect == "ratio_16x9" {
+    fit-height(size.width, size.height, f => column(ctx, slide, size.width, f), slide-index: ctx.index, center: true)
+  } else {
+    // 32:9 / 48:9: the centered memo column leaves two thirds of the canvas
+    // empty. Put the badge/title on the left and the tiles on the right, two
+    // rows when there are more than four.
+    let lead-w = size.width * 0.28
+    let gutter = 24 * px
+    let grid-w = size.width - lead-w - gutter
+    let cols = if items.len() <= 2 { calc.max(items.len(), 1) } else if items.len() <= 4 { 2 } else { 3 }
+    let tiles = if items.len() > 0 {
+      fit-height(grid-w, size.height, f => tile-grid(ctx, items, cols, grid-w, f), slide-index: ctx.index, center: true)
+    } else { none }
+    grid(
+      columns: (lead-w, grid-w),
+      column-gutter: gutter,
+      fit-height(lead-w, size.height, f => hero-column(ctx, slide, lead-w, size.height, f), slide-index: ctx.index, center: true),
+      tiles,
+    )
+  }
+})

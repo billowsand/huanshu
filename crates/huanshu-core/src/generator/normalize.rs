@@ -77,6 +77,7 @@ mod image_tests {
             page_role: Some("content".to_string()),
             section_number: Some("01".to_string()),
             chart: None,
+            images: Vec::new(),
         }
     }
 
@@ -202,6 +203,8 @@ pub fn make_fallback_slide(
         label_tone: None,
         image: None,
         images: Vec::new(),
+        media_layout: None,
+        media_items: Vec::new(),
         // A chart page is forced to chart_focus, so its fallback still shows the data.
         chart: if kind == SlideKind::ChartFocus {
             page.chart.clone()
@@ -265,15 +268,32 @@ pub fn make_fallback_slide(
 pub fn normalize_lengths(slide: &mut SlideBlueprint) {
     use crate::generator::utils::summarize;
 
-    slide.title = summarize(&clean_model_text(&slide.title), 28);
+    // 宽屏每一栏都比 16:9 宽，正文、图注、层级说明能写得更长；16:9 逐字不变。
+    // 这几个上限必须比提示词要求的「2-3 句（60-110 字）」大，否则生成的内容会被
+    // 悄悄截成省略号。
+    let wide = slide
+        .aspect_ratio
+        .map(AspectRatio::wide_factor)
+        .unwrap_or(1);
+    let cap = |base: usize, per_block: usize| base + per_block * (wide - 1);
+
+    slide.title = summarize(&clean_model_text(&slide.title), cap(28, 12));
+    // 副标题是标题下的一行话：超长时在标点处收住，不甩一个省略号。
     slide.subtitle = slide
         .subtitle
         .as_ref()
-        .map(|v| summarize(&clean_model_text(v), 36));
+        .map(|v| cut_at_clause(&clean_model_text(v), cap(36, 24)));
+    // `accent` 是 center_grid 的第二行标题（展示文字），不是色调。模型偶尔把 tone 名
+    // （"blue"）写进来，会在页面上多出一行 "blue"，这里直接丢掉。
+    slide.accent = slide
+        .accent
+        .as_ref()
+        .map(|v| summarize(&clean_model_text(v), cap(20, 8)))
+        .filter(|v| !is_tone_word(v));
     slide.note = slide
         .note
         .as_ref()
-        .map(|v| summarize(&clean_model_text(v), 110));
+        .map(|v| summarize(&clean_model_text(v), cap(110, 40)));
     slide.label = slide
         .label
         .as_ref()
@@ -286,7 +306,7 @@ pub fn normalize_lengths(slide: &mut SlideBlueprint) {
     slide.footer = slide
         .footer
         .as_ref()
-        .map(|v| summarize(&clean_model_text(v), 80));
+        .map(|v| summarize(&clean_model_text(v), cap(80, 30)));
     slide.example_title = slide
         .example_title
         .as_ref()
@@ -294,40 +314,40 @@ pub fn normalize_lengths(slide: &mut SlideBlueprint) {
     slide.example_body = slide
         .example_body
         .as_ref()
-        .map(|v| summarize(&clean_model_text(v), 80));
+        .map(|v| summarize(&clean_model_text(v), cap(80, 20)));
     if let Some(swot) = &mut slide.swot_data {
         swot.strategy = swot
             .strategy
             .as_ref()
-            .map(|v| summarize(&clean_model_text(v), 64));
+            .map(|v| summarize(&clean_model_text(v), cap(64, 16)));
         for quadrant in &mut swot.quadrants {
             quadrant.title = summarize(&clean_model_text(&quadrant.title), 20);
             quadrant.summary = quadrant
                 .summary
                 .as_ref()
-                .map(|v| summarize(&clean_model_text(v), 32));
+                .map(|v| summarize(&clean_model_text(v), cap(32, 28)));
             for item in &mut quadrant.items {
-                *item = summarize(&clean_model_text(item), 22);
+                *item = summarize(&clean_model_text(item), cap(22, 22));
             }
         }
     }
 
     for card in &mut slide.cards {
-        card.title = summarize(&clean_model_text(&card.title), 18);
+        card.title = summarize(&clean_model_text(&card.title), cap(18, 16));
         card.subtitle = card
             .subtitle
             .as_ref()
-            .map(|v| summarize(&clean_model_text(v), 24));
+            .map(|v| summarize(&clean_model_text(v), cap(24, 8)));
         card.body = card
             .body
             .as_ref()
-            .map(|v| summarize(&clean_model_text(v), 72));
+            .map(|v| summarize(&clean_model_text(v), cap(72, 60)));
         card.conclusion = card
             .conclusion
             .as_ref()
-            .map(|v| summarize(&clean_model_text(v), 20));
+            .map(|v| summarize(&clean_model_text(v), cap(20, 10)));
         for item in &mut card.items {
-            *item = summarize(&clean_model_text(item), 24);
+            *item = summarize(&clean_model_text(item), cap(24, 8));
         }
     }
     for panel in &mut slide.panels {
@@ -346,16 +366,16 @@ pub fn normalize_lengths(slide: &mut SlideBlueprint) {
         .chain(slide.left_items.iter_mut())
         .chain(slide.points.iter_mut())
     {
-        item.title = summarize(&clean_model_text(&item.title), 18);
-        item.body = summarize(&clean_model_text(&item.body), 70);
+        item.title = summarize(&clean_model_text(&item.title), cap(18, 12));
+        item.body = summarize(&clean_model_text(&item.body), cap(70, 60));
     }
     for item in &mut slide.center_items {
         item.title = summarize(&clean_model_text(&item.title), 16);
-        item.desc = summarize(&clean_model_text(&item.desc), 24);
+        item.desc = summarize(&clean_model_text(&item.desc), cap(24, 72));
     }
     for layer in &mut slide.layers {
-        layer.title = summarize(&clean_model_text(&layer.title), 16);
-        layer.meta = summarize(&clean_model_text(&layer.meta), 36);
+        layer.title = summarize(&clean_model_text(&layer.title), cap(16, 8));
+        layer.meta = cut_at_clause(&clean_model_text(&layer.meta), cap(36, 44));
     }
 
     clean_remaining_text(slide);
@@ -527,6 +547,128 @@ pub fn ensure_chart_from_page_plan(slide: &mut SlideBlueprint, page: &PagePlan) 
     }
 }
 
+/// 把文稿里本页的配图挂成 `media_items`，并按图片像素尺寸选构图。
+///
+/// 图片是用户数据，模型看不到也不需要抄：版式在规划阶段已强制为 `media`，这里在每轮
+/// 规范化和修复之后覆盖回页面计划里的图，避免 repair 换模板时静默丢图。
+pub fn ensure_media_from_page_plan(slide: &mut SlideBlueprint, page: &PagePlan) {
+    if slide.kind != SlideKind::Media || page.images.is_empty() {
+        return;
+    }
+    let mut seen = std::collections::HashSet::new();
+    let items: Vec<crate::types::MediaItem> = page
+        .images
+        .iter()
+        .filter(|image| !image.reference.trim().is_empty())
+        .filter(|image| seen.insert(image.reference.trim().to_string()))
+        .take(crate::media_placement::MAX_MEDIA_PER_PAGE)
+        .map(|image| crate::types::MediaItem {
+            reference: image.reference.trim().to_string(),
+            caption: image.caption.as_deref().and_then(short_caption),
+        })
+        .collect();
+    if items.is_empty() {
+        return;
+    }
+    slide.media_items = items;
+
+    let geometry: Vec<crate::media_placement::ImageSize> = page
+        .images
+        .iter()
+        .filter_map(|image| match (image.width, image.height) {
+            (Some(width), Some(height)) => {
+                Some(crate::media_placement::ImageSize::new(width, height))
+            }
+            _ => None,
+        })
+        .collect();
+    let text_chars: usize = slide
+        .points
+        .iter()
+        .map(|point| point.title.chars().count() + point.body.chars().count())
+        .sum();
+    let aspect = slide.aspect_ratio.unwrap_or(AspectRatio::Ratio16x9);
+    let page_index = page.page_id.parse::<usize>().unwrap_or(0);
+    let layout = crate::media_placement::choose_layout(&geometry, text_chars, aspect, page_index);
+    slide.media_layout = Some(layout.to_string());
+}
+
+/// 图注：去掉来源括注、在标点处断开、最多 40 字——幻灯片图注是标签，不是说明段落。
+/// 不用省略号：未闭合的括注直接丢掉。
+fn cut_at_clause(text: &str, max_chars: usize) -> String {
+    if text.chars().count() <= max_chars {
+        return text.to_string();
+    }
+    let head: String = text.chars().take(max_chars).collect();
+    let cut = head
+        .char_indices()
+        .rev()
+        .find(|(_, c)| "，。；：、,;:".contains(*c))
+        .map(|(index, _)| index)
+        .unwrap_or(head.len());
+    head[..cut]
+        .trim_end_matches(['，', '。', '；', '：', '、', ' '])
+        .to_string()
+}
+
+fn is_tone_word(value: &str) -> bool {
+    const TONES: [&str; 14] = [
+        "blue", "green", "amber", "red", "neutral", "primary", "yellow", "purple", "pink", "cyan",
+        "teal", "orange", "gray", "grey",
+    ];
+    let lower = value.trim().to_ascii_lowercase();
+    TONES.contains(&lower.as_str())
+}
+
+fn short_caption(raw: &str) -> Option<String> {
+    let mut text = raw.trim().to_string();
+    // 去掉含「来源 / Wikimedia / Commons」的括注（全角/半角都处理）。
+    for (open, close) in [('（', '）'), ('(', ')')] {
+        let mut start = 0;
+        while let Some(begin) = text[start..].find(open).map(|i| i + start) {
+            let Some(end) = text[begin..].find(close).map(|i| i + begin) else {
+                break;
+            };
+            let inner = &text[begin + open.len_utf8()..end];
+            if inner.contains("来源") || inner.contains("Wikimedia") || inner.contains("Commons")
+            {
+                text.replace_range(begin..end + close.len_utf8(), "");
+                start = begin.min(text.len());
+            } else {
+                start = (end + close.len_utf8()).min(text.len());
+            }
+        }
+    }
+    let text = text
+        .trim()
+        .trim_end_matches(['。', '；', '，', '.', ';', ',']);
+    if text.is_empty() {
+        return None;
+    }
+    let split_at = if text.chars().count() > 40 {
+        let head: Vec<char> = text.chars().take(40).collect();
+        head.iter()
+            .rposition(|c| "，。；：、,;:".contains(*c))
+            .map(|index| head[..index].iter().collect::<String>())
+            .unwrap_or_else(|| head.iter().collect())
+    } else {
+        text.to_string()
+    };
+    let mut short = split_at.trim().to_string();
+    // 在括注中间截断时，把没闭合的括注连同后半句一起丢掉（图注不显示残缺的括号）。
+    for (open, close) in [('（', '）'), ('(', ')')] {
+        if short.matches(open).count() > short.matches(close).count() {
+            if let Some(position) = short.rfind(open) {
+                short.truncate(position);
+            }
+        }
+    }
+    let short = short
+        .trim_end_matches(['（', '(', '，', '。', '；', '：', ' '])
+        .to_string();
+    (!short.is_empty()).then_some(short)
+}
+
 pub fn apply_component_defaults(slide: &mut SlideBlueprint) {
     let cols_multiplier = match slide.aspect_ratio {
         Some(AspectRatio::Ratio16x9) => 1,
@@ -614,7 +756,7 @@ pub fn apply_component_defaults(slide: &mut SlideBlueprint) {
             }
         }
         SlideKind::IssueStack => {
-            slide.cards.truncate(4);
+            slide.cards.truncate(4 * cols_multiplier);
             while slide.cards.len() < 2 {
                 let idx = slide.cards.len() + 1;
                 slide.cards.push(GridCard {
@@ -661,8 +803,24 @@ pub fn apply_component_defaults(slide: &mut SlideBlueprint) {
                 if card.items.is_empty() {
                     card.items.push("待补充".to_string());
                 }
-                card.items.truncate(4);
+                card.items.truncate(4 + 2 * (cols_multiplier - 1));
             }
+        }
+        SlideKind::Media => {
+            slide
+                .media_items
+                .retain(|item| !item.reference.trim().is_empty());
+            slide.media_items.truncate(6);
+            if slide
+                .media_layout
+                .as_deref()
+                .is_none_or(|layout| !crate::editor_schema::MEDIA_LAYOUTS.contains(&layout))
+            {
+                slide.media_layout = Some("auto".to_string());
+            }
+            slide
+                .placeholder
+                .get_or_insert_with(|| "还没有插入素材".to_string());
         }
         SlideKind::Spotlight => {
             slide.panels.truncate(3);
@@ -684,7 +842,7 @@ pub fn apply_component_defaults(slide: &mut SlideBlueprint) {
             }
         }
         SlideKind::SectionList => {
-            slide.list_items.truncate(4);
+            slide.list_items.truncate(4 * cols_multiplier);
             fill_empty_section_list_bodies(&mut slide.list_items);
             strengthen_section_list_items(&mut slide.list_items);
             if slide.list_items.len() < 2 {
@@ -767,7 +925,9 @@ pub fn apply_component_defaults(slide: &mut SlideBlueprint) {
             }
         }
         SlideKind::Timeline => {
-            slide.timeline_events.truncate(6);
+            slide
+                .timeline_events
+                .truncate(6 + 2 * (cols_multiplier - 1));
             let tones = ["amber", "blue", "green", "red", "amber", "blue"];
             for (idx, event) in slide.timeline_events.iter_mut().enumerate() {
                 event
@@ -824,7 +984,7 @@ pub fn apply_component_defaults(slide: &mut SlideBlueprint) {
                 if quadrant.items.is_empty() {
                     quadrant.items.push("待补充".to_string());
                 }
-                quadrant.items.truncate(4);
+                quadrant.items.truncate(4 + 2 * (cols_multiplier - 1));
                 if quadrant
                     .summary
                     .as_ref()
@@ -838,7 +998,7 @@ pub fn apply_component_defaults(slide: &mut SlideBlueprint) {
             }
         }
         SlideKind::StepFlow => {
-            slide.steps.truncate(5);
+            slide.steps.truncate(5 + 2 * (cols_multiplier - 1));
             while slide.steps.len() < 2 {
                 let idx = slide.steps.len() + 1;
                 slide.steps.push(StepItem {
@@ -855,7 +1015,7 @@ pub fn apply_component_defaults(slide: &mut SlideBlueprint) {
             }
         }
         SlideKind::Process => {
-            slide.phases.truncate(4);
+            slide.phases.truncate(4 + 2 * (cols_multiplier - 1));
             if slide.phases.is_empty() {
                 slide.phases.push(PhaseItem {
                     subtitle: None,
@@ -983,8 +1143,15 @@ pub fn derive_body_from_title(title: &str) -> String {
 }
 
 pub fn strengthen_split_layers(slide: &mut SlideBlueprint) {
-    if slide.left_items.len() > 3 {
-        slide.left_items.truncate(3);
+    // The left column has room for one more item per extra 16:9 block.
+    let left_limit = 3
+        + (slide
+            .aspect_ratio
+            .unwrap_or(AspectRatio::Ratio16x9)
+            .wide_factor()
+            - 1);
+    if slide.left_items.len() > left_limit {
+        slide.left_items.truncate(left_limit);
     }
     if slide.left_items.is_empty() {
         slide.left_items.push(ListItem {
@@ -1114,7 +1281,6 @@ pub async fn repair_one_slide(
                 &mut slides_vec,
                 &[(0, prev_kind_str, error_msgs)],
                 icon_index,
-                assets,
                 debug_dir,
                 round,
             )
@@ -1145,7 +1311,6 @@ pub async fn repair_one_slide(
                 &slide,
                 &feedback,
                 Some(icon_index),
-                Some(assets),
             )
             .await
             {
@@ -1168,6 +1333,7 @@ pub async fn repair_one_slide(
         )
         .await?;
         ensure_chart_from_page_plan(&mut slide, page_plan);
+        ensure_media_from_page_plan(&mut slide, page_plan);
     }
 
     // All rounds exhausted: try deterministic fallback
@@ -1195,4 +1361,195 @@ pub async fn repair_one_slide(
     }
 
     Ok(slide)
+}
+
+#[cfg(test)]
+mod wide_caps_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn slide(value: serde_json::Value) -> SlideBlueprint {
+        serde_json::from_value(value).expect("slide blueprint")
+    }
+
+    fn cards(count: usize) -> serde_json::Value {
+        json!((0..count)
+            .map(|i| json!({ "title": format!("卡片 {}", i + 1), "body": "一句说明" }))
+            .collect::<Vec<_>>())
+    }
+
+    /// 32:9 / 48:9 keep more cards; 16:9 keeps the old cap.
+    #[test]
+    fn wide_pages_keep_more_cards() {
+        for (aspect, expected) in [("ratio_16x9", 4), ("ratio_32x9", 8), ("ratio_48x9", 12)] {
+            let mut slide = slide(json!({
+                "kind": "feature_grid",
+                "title": "测试页",
+                "aspect_ratio": aspect,
+                "cards": cards(13),
+            }));
+            apply_component_defaults(&mut slide);
+            assert_eq!(slide.cards.len(), expected, "{aspect}");
+        }
+    }
+
+    /// Linear sequences grow by two slots per extra 16:9 block.
+    #[test]
+    fn wide_sequences_grow_by_two_slots() {
+        for (aspect, steps, events) in [
+            ("ratio_16x9", 5, 6),
+            ("ratio_32x9", 7, 8),
+            ("ratio_48x9", 9, 10),
+        ] {
+            let mut step_flow = slide(json!({
+                "kind": "step_flow",
+                "title": "测试页",
+                "aspect_ratio": aspect,
+                "steps": (0..12).map(|i| json!({ "title": format!("步骤 {}", i + 1) })).collect::<Vec<_>>(),
+            }));
+            apply_component_defaults(&mut step_flow);
+            assert_eq!(step_flow.steps.len(), steps, "{aspect} steps");
+
+            let mut timeline = slide(json!({
+                "kind": "timeline",
+                "title": "测试页",
+                "aspect_ratio": aspect,
+                "timeline_events": (0..14).map(|i| json!({ "title": format!("事件 {}", i + 1), "body": "说明", "date": "2026" })).collect::<Vec<_>>(),
+            }));
+            apply_component_defaults(&mut timeline);
+            assert_eq!(timeline.timeline_events.len(), events, "{aspect} events");
+        }
+    }
+
+    /// The wide length budgets must stay above the prompt's "60-110 chars" ask,
+    /// otherwise the model's richer bodies get cut to an ellipsis again.
+    #[test]
+    fn wide_pages_keep_longer_bodies() {
+        let body: String = "这是一句用于验证宽屏正文长度预算的说明文字，".repeat(8);
+        let make = |aspect: &str| {
+            let mut slide = slide(json!({
+                "kind": "feature_grid",
+                "title": "测试页",
+                "aspect_ratio": aspect,
+                "cards": [{ "title": "卡片", "body": body }],
+            }));
+            normalize_lengths(&mut slide);
+            slide.cards[0].body.clone().unwrap_or_default()
+        };
+        let standard = make("ratio_16x9");
+        let wide = make("ratio_32x9");
+        let panoramic = make("ratio_48x9");
+        assert!(standard.ends_with('…'), "{standard}");
+        assert!(
+            standard.chars().count() <= 72,
+            "{}",
+            standard.chars().count()
+        );
+        assert!(wide.chars().count() > standard.chars().count());
+        assert!(wide.chars().count() >= 100, "{}", wide.chars().count());
+        assert!(panoramic.chars().count() > wide.chars().count());
+    }
+}
+
+#[cfg(test)]
+mod media_plan_tests {
+    use super::*;
+    use crate::types::PageImage;
+
+    fn page(images: Vec<PageImage>) -> PagePlan {
+        PagePlan {
+            page_id: "4".to_string(),
+            section_title: "形式变化".to_string(),
+            subsection_title: None,
+            page_title: "一条被闭合的回路".to_string(),
+            objective: String::new(),
+            key_points: vec!["一".to_string()],
+            takeaway: None,
+            content_shape: None,
+            layout_intent: None,
+            visual_need: Some("text_only".to_string()),
+            object_count: None,
+            argument_mode: None,
+            density: None,
+            source_excerpt: None,
+            preferred_assets: Vec::new(),
+            page_role: Some("content".to_string()),
+            section_number: Some("01".to_string()),
+            chart: None,
+            images,
+        }
+    }
+
+    fn image(reference: &str, caption: &str, width: u32, height: u32) -> PageImage {
+        PageImage {
+            reference: reference.to_string(),
+            caption: Some(caption.to_string()),
+            width: Some(width),
+            height: Some(height),
+        }
+    }
+
+    fn slide() -> SlideBlueprint {
+        serde_json::from_value(serde_json::json!({
+            "kind": "media",
+            "title": "一条被闭合的回路",
+            "aspect_ratio": "ratio_32x9",
+            "points": [
+                { "title": "看 Reddit 的讨论板块", "body": "这个页面的结构就是实验的入口。" },
+                { "title": "再看参与成本", "body": "发帖、投票、转发都只要一次点击。" }
+            ]
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn media_pages_get_their_images_and_a_size_aware_layout() {
+        let mut slide = slide();
+        let page = page(vec![image(
+            "media:12",
+            "Reddit 讨论板块真实界面截图（来源：Wikimedia Commons）",
+            908,
+            1502,
+        )]);
+        ensure_media_from_page_plan(&mut slide, &page);
+        assert_eq!(slide.media_items.len(), 1);
+        assert_eq!(slide.media_items[0].reference, "media:12");
+        assert_eq!(
+            slide.media_items[0].caption.as_deref(),
+            Some("Reddit 讨论板块真实界面截图")
+        );
+        assert_eq!(slide.media_layout.as_deref(), Some("right"));
+    }
+
+    #[test]
+    fn non_media_pages_are_untouched() {
+        let mut slide = slide();
+        slide.kind = SlideKind::FeatureGrid;
+        ensure_media_from_page_plan(&mut slide, &page(vec![image("media:1", "图", 800, 600)]));
+        assert!(slide.media_items.is_empty());
+    }
+
+    #[test]
+    fn a_tone_word_never_leaks_into_the_accent_line() {
+        let mut slide = slide();
+        slide.accent = Some("blue".to_string());
+        normalize_lengths(&mut slide);
+        assert_eq!(slide.accent, None);
+
+        slide.accent = Some("新脑子赢旧脑子".to_string());
+        normalize_lengths(&mut slide);
+        assert_eq!(slide.accent.as_deref(), Some("新脑子赢旧脑子"));
+    }
+
+    #[test]
+    fn long_captions_drop_the_unclosed_parenthesis() {
+        assert_eq!(
+            short_caption("Krebs（2002）整理的原创图（9·11 劫机者关系图，节点按四个劫机小组着色，Mohamed Atta 为中心）"),
+            Some("Krebs（2002）整理的原创图".to_string())
+        );
+        assert_eq!(
+            short_caption("Polymarket 竞猜首页真实截图（2026 年 7 月，价格即概率，来源：polymarket.com 首页）"),
+            Some("Polymarket 竞猜首页真实截图".to_string())
+        );
+    }
 }

@@ -35,6 +35,9 @@ pub struct Section {
     /// chart 围栏块（H2 直属、未进入任何 H3 之前出现的）
     #[serde(default)]
     pub charts: Vec<crate::types::ChartSpec>,
+    /// 本节引用的配图（`![说明](media:12)`，按出现顺序）。
+    #[serde(default)]
+    pub images: Vec<crate::types::PageImage>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,6 +46,8 @@ pub struct Subsection {
     pub paragraphs: Vec<String>,
     #[serde(default)]
     pub charts: Vec<crate::types::ChartSpec>,
+    #[serde(default)]
+    pub images: Vec<crate::types::PageImage>,
 }
 
 pub fn parse_markdown(raw: &str) -> Result<ParsedDocument> {
@@ -54,6 +59,8 @@ pub fn parse_markdown(raw: &str) -> Result<ParsedDocument> {
     let mut paragraph_buf = Vec::<String>::new();
     // ```chart 围栏块捕获缓冲（None = 不在块内）
     let mut chart_fence = None::<Vec<String>>;
+    // 上一行是图片、正等着紧随的斜体图注（`*…*`）。
+    let mut awaiting_image_caption = false;
     // $$ 块级公式状态：公式块可能跨空行，期间空行不 flush、标题 / --- 不生效
     let mut in_display_math = false;
 
@@ -94,6 +101,45 @@ pub fn parse_markdown(raw: &str) -> Result<ParsedDocument> {
 
     for raw_line in raw.lines() {
         let line = raw_line.trim();
+
+        // 图片行：`![说明](media:12)`。图本身不进正文（否则 LLM 会把 Markdown 语法当内容），
+        // 图注取 alt，或紧随其后的单层斜体行。
+        if let Some(image) = parse_image_line(line) {
+            flush_paragraphs(
+                &mut paragraph_buf,
+                &mut current_section,
+                &mut current_subsection,
+                &mut intro,
+            );
+            if let Some(sub) = current_subsection.as_mut() {
+                sub.images.push(image);
+            } else if let Some(sec) = current_section.as_mut() {
+                sec.images.push(image);
+            }
+            // 文档标题之后、任何 H2 之前的图片没有归属页，直接忽略。
+            awaiting_image_caption = true;
+            continue;
+        }
+        if awaiting_image_caption {
+            // 图片与斜体图注之间允许空行（文稿里就是空一行再写图注）。
+            if line.is_empty() {
+                continue;
+            }
+            awaiting_image_caption = false;
+            if is_single_emphasis(line) {
+                let caption = line.trim_matches('*').trim().to_string();
+                let target = current_subsection
+                    .as_mut()
+                    .map(|sub| sub.images.last_mut())
+                    .or_else(|| current_section.as_mut().map(|sec| sec.images.last_mut()));
+                if let Some(Some(image)) = target {
+                    if !caption.is_empty() {
+                        image.caption = Some(caption);
+                    }
+                }
+                continue;
+            }
+        }
 
         // ```chart 围栏块：收集 JSON 行，闭合时解析为 ChartSpec 挂到当前小节
         if let Some(buf) = chart_fence.as_mut() {
@@ -192,6 +238,7 @@ pub fn parse_markdown(raw: &str) -> Result<ParsedDocument> {
                 paragraphs: Vec::new(),
                 subsections: Vec::new(),
                 charts: Vec::new(),
+                images: Vec::new(),
             });
             continue;
         }
@@ -207,6 +254,7 @@ pub fn parse_markdown(raw: &str) -> Result<ParsedDocument> {
                 title: clean_heading(rest),
                 paragraphs: Vec::new(),
                 charts: Vec::new(),
+                images: Vec::new(),
             });
             continue;
         }
@@ -256,6 +304,38 @@ fn clean_heading(raw: &str) -> String {
     raw.replace('*', "").trim().to_string()
 }
 
+/// `![说明](media:12 "可选标题")` → 一张 `PageImage`（尺寸稍后由素材库补）。
+fn parse_image_line(line: &str) -> Option<crate::types::PageImage> {
+    let rest = line.strip_prefix("![")?;
+    let close = rest.find("](")?;
+    let alt = rest[..close].trim();
+    let after = &rest[close + 2..];
+    let end = after.rfind(')')?;
+    let mut reference = after[..end].trim();
+    // Markdown 允许 `url "title"`，标题不参与引用。
+    if let Some(space) = reference.find(char::is_whitespace) {
+        reference = &reference[..space];
+    }
+    if reference.is_empty() {
+        return None;
+    }
+    Some(crate::types::PageImage {
+        reference: reference.to_string(),
+        caption: (!alt.is_empty()).then(|| alt.to_string()),
+        width: None,
+        height: None,
+    })
+}
+
+/// 单层斜体行（`*图注*`），用作上一张图片的图注；`**` 加粗不算。
+fn is_single_emphasis(line: &str) -> bool {
+    line.len() > 2
+        && line.starts_with('*')
+        && line.ends_with('*')
+        && !line.starts_with("**")
+        && !line.ends_with("**")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -268,6 +348,24 @@ mod tests {
       "source": "user_input"
     }"#;
 
+    #[test]
+    fn images_attach_to_the_section_with_their_caption() {
+        let raw = "# 标题\n\n## 章节\n\n### 小节\n\n段落一。\n\n![示意图](img/a.png)\n\n*来源：Wikimedia*\n\n段落二。\n";
+        let doc = parse_markdown(raw).unwrap();
+        let sub = &doc.sections[0].subsections[0];
+        assert_eq!(sub.images.len(), 1);
+        assert_eq!(sub.images[0].reference, "img/a.png");
+        assert_eq!(sub.images[0].caption.as_deref(), Some("来源：Wikimedia"));
+        assert_eq!(sub.paragraphs, vec!["段落一。", "段落二。"]);
+    }
+
+    #[test]
+    fn images_before_any_h2_are_ignored() {
+        let raw = "# 标题\n\n![封面图](img/cover.png)\n\n## 章节\n\n段落。\n";
+        let doc = parse_markdown(raw).unwrap();
+        assert!(doc.sections[0].images.is_empty());
+        assert_eq!(doc.sections[0].paragraphs, vec!["段落。"]);
+    }
     #[test]
     fn chart_fence_attaches_to_subsection() {
         let raw = format!(

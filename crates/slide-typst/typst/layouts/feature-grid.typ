@@ -142,8 +142,20 @@
 #let render(ctx, slide) = content-page(ctx, slide, subtitle-gap: 12, (w, h) => {
   let cards = slide.at("cards", default: ())
   let aspect = aspect-of(ctx)
-  let max-cols = if aspect == "ratio_48x9" { 12 } else if aspect == "ratio_32x9" { 8 } else { 4 }
-  let cols = calc.max(1, calc.min(max-cols, cards.len()))
+  let wide = aspect != "ratio_16x9"
+  // Wide pages: 4 cards become 2×2 (a 3+1 row leaves a hole), 5-6 use 3 columns
+  // (48:9: 4). 16:9 keeps the original single row / 4-column cap.
+  let cols = if not wide {
+    calc.max(1, calc.min(4, cards.len()))
+  } else if aspect == "ratio_48x9" {
+    if cards.len() <= 4 { calc.max(cards.len(), 1) } else { 4 }
+  } else if cards.len() <= 3 {
+    calc.max(cards.len(), 1)
+  } else if cards.len() == 4 {
+    2
+  } else {
+    3
+  }
   let d = if cols >= 5 { densities.mini } else if cols == 4 { densities.compact } else { densities.normal }
   if cards.len() == 0 { return }
   let note = slide.at("note", default: none)
@@ -154,7 +166,12 @@
     let col-w = (w - gap * (cols - 1)) / cols
     let chunks = range(0, cards.len(), step: cols).map(i => cards.slice(i, calc.min(i + cols, cards.len())))
     v(1 * rem * f)
-    stack(spacing: gap, ..chunks.map(chunk => card-row(ctx, chunk, chunk.len(), col-w, d, f)))
+    stack(spacing: gap, ..chunks.map(chunk => {
+      let row = card-row(ctx, chunk, chunk.len(), col-w, d, f)
+      // A short last row (5 cards = 3+2) is centred on wide pages; the screen
+      // layout left-aligns it, which looks like a hole next to two rows.
+      if wide and chunk.len() < cols { align(center, row) } else { row }
+    }))
     if has(note) {
       v(1 * rem * f)
       note-bar(ctx, "i-carbon:idea", note, f: f)

@@ -350,6 +350,46 @@ pub fn editor_schema() -> EditorSchema {
                 }),
             },
             KindEntry {
+                kind: "media".to_string(),
+                label: "图文".to_string(),
+                icon: "i-carbon:image".to_string(),
+                desc: "文字 + 多图，按张数自动构图".to_string(),
+                fields: [
+                    "kind",
+                    "section",
+                    "label",
+                    "label_tone",
+                    "title",
+                    "subtitle",
+                    "note",
+                    "points",
+                    "media_layout",
+                    "media_items",
+                    "placeholder",
+                    "footer",
+                ]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+                defaults: json!({
+                    "label": json!("图文"),
+                    "label_tone": json!("blue"),
+                    "title": json!("图文页"),
+                    "subtitle": json!(""),
+                    "note": json!(""),
+                    "media_layout": json!("auto"),
+                    "media_items": json!([]),
+                    "points": json!([
+                        json!({
+                            "title": json!("图片说明"),
+                            "body": json!("补充这张图的背景或结论。"),
+                        }),
+                    ]),
+                    "placeholder": json!("还没有插入素材"),
+                    "footer": json!(""),
+                }),
+            },
+            KindEntry {
                 kind: "split_layers".to_string(),
                 label: "分层".to_string(),
                 icon: "i-carbon:split-screen".to_string(),
@@ -1957,6 +1997,73 @@ pub fn editor_schema() -> EditorSchema {
                     ),
                 }],
             ),
+            (
+                "media".to_string(),
+                vec![
+                    ListSectionDef {
+                        key: "points".to_string(),
+                        label: "文字要点".to_string(),
+                        empty_text: "还没有文字要点".to_string(),
+                        new_item: json!({
+                            "title": json!(""),
+                            "body": json!(""),
+                        }),
+                        fields: vec![
+                            EditorField {
+                                key: "title".to_string(),
+                                label: "标题".to_string(),
+                                field_type: "text".to_string(),
+                                placeholder: Some("一句结论".to_string()),
+                                rows: None,
+                                options: None,
+                            },
+                            EditorField {
+                                key: "body".to_string(),
+                                label: "说明".to_string(),
+                                field_type: "textarea".to_string(),
+                                placeholder: Some("补充说明".to_string()),
+                                rows: Some(2),
+                                options: None,
+                            },
+                        ],
+                        string_lists: vec![],
+                        nested_lists: vec![],
+                        icon_query_keys: Some(
+                            ["title", "body"].iter().map(|s| s.to_string()).collect(),
+                        ),
+                    },
+                    ListSectionDef {
+                        key: "media_items".to_string(),
+                        label: "图片素材".to_string(),
+                        empty_text: "还没有插入图片".to_string(),
+                        new_item: json!({
+                            "reference": json!(""),
+                            "caption": json!(""),
+                        }),
+                        fields: vec![
+                            EditorField {
+                                key: "reference".to_string(),
+                                label: "图片引用".to_string(),
+                                field_type: "text".to_string(),
+                                placeholder: Some("media:12 或 figure/x.png".to_string()),
+                                rows: None,
+                                options: None,
+                            },
+                            EditorField {
+                                key: "caption".to_string(),
+                                label: "图注".to_string(),
+                                field_type: "text".to_string(),
+                                placeholder: Some("这张图说明什么".to_string()),
+                                rows: None,
+                                options: None,
+                            },
+                        ],
+                        string_lists: vec![],
+                        nested_lists: vec![],
+                        icon_query_keys: None,
+                    },
+                ],
+            ),
         ],
         object_sections: vec![
             (
@@ -2389,6 +2496,14 @@ pub fn simple_fields() -> Vec<EditorField> {
                 options: None,
             },
             EditorField {
+                key: "media_layout".to_string(),
+                label: "图文排布".to_string(),
+                field_type: "select".to_string(),
+                placeholder: None,
+                rows: None,
+                options: Some(MEDIA_LAYOUTS.iter().map(|s| s.to_string()).collect()),
+            },
+            EditorField {
                 key: "image".to_string(),
                 label: "主图路径".to_string(),
                 field_type: "text".to_string(),
@@ -2403,6 +2518,10 @@ pub fn simple_fields() -> Vec<EditorField> {
 /// The dropdown options a tone or direction field may offer.
 pub const TONE_OPTIONS: &[&str] = &["amber", "blue", "green", "red"];
 pub const DIRECTION_OPTIONS: &[&str] = &["horizontal", "vertical"];
+/// `media` 版的文字/图片相对位置；`auto` 由张数与是否有要点决定。
+pub const MEDIA_LAYOUTS: &[&str] = &[
+    "auto", "right", "left", "top", "bottom", "gallery", "feature",
+];
 
 /// Canonical semantic enums shared by forms, validation and generation.
 pub const SWOT_KEYS: &[&str] = &["strengths", "weaknesses", "opportunities", "threats"];

@@ -21,7 +21,10 @@ pub mod step1;
 pub mod step2;
 pub mod step3;
 
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::dialog::{Dialog, DialogFooter};
 use gpui_kit::component::Sizable as _;
+use gpui_kit::component::WindowExt as _;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     div, px, AnyElement, App, Context, Entity, Focusable as _, Render, SharedString, Subscription,
@@ -271,6 +274,9 @@ impl WorkflowPage {
         id: Option<i64>,
         step: Option<Step>,
         window: &mut Window,
+    /// 用户已在「重新生成会丢掉已插入素材」的确认框里点过继续，下一次
+    /// [`Self::start_generation`] 不再弹框。
+    media_warning_ack: bool,
         cx: &mut Context<Self>,
     ) -> Self {
         let model = cx.new(|_| ProjectModel {
@@ -362,6 +368,7 @@ impl WorkflowPage {
                     page.generation.update(cx, |store, cx| store.reset(cx));
                 }
                 page.mount_step(Step::Prepare, window, cx);
+            media_warning_ack: false,
             }
         }
         page
@@ -852,6 +859,62 @@ impl WorkflowPage {
         };
         // 原版 `canGenerate`：别的项目在生成或重试时也不能开始（第二步「重新生成全部」
         // 在静态状态下也看得到，这里一并挡住，免得切到第 2 步却什么都没发生）。
+        // 牌组里已有手动插入的素材：重新生成会整副换掉，图片与图注一起丢。先让用户
+        // 确认（原版没有这条，它也没有按页插图）；确认后同一次调用继续往下走。
+        let images = huanshu_core::media_placement::media_count(&self.model.read(cx).deck);
+        if images > 0 && !self.media_warning_ack {
+            self.open_media_warning(images, window, cx);
+            return;
+        }
+        self.media_warning_ack = false;
+        self.begin_generation(window, cx);
+    }
+
+    /// 「重新生成会丢掉已插入素材」的确认框。
+    fn open_media_warning(&mut self, images: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let page = cx.weak_entity();
+        let proceed = page.clone();
+        window.open_dialog(cx, move |dialog: Dialog, _window, _cx| {
+            let page = proceed.clone();
+            dialog
+                .title("重新生成会替换当前牌组")
+                .child(
+                    div().text_size(px(13.0)).child(format!(
+                        "当前牌组里有 {images} 张已插入的素材（含图注）。重新生成会整副替换牌组，这些素材会丢失。"
+                    )),
+                )
+                .footer(DialogFooter::new().child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(
+                            Button::new("media-warning-cancel")
+                                .ghost()
+                                .label("取消")
+                                .on_click(|_event, window, cx| {
+                                    window.close_dialog(cx);
+                                }),
+                        )
+                        .child(
+                            Button::new("media-warning-proceed")
+                                .danger()
+                                .label("仍然重新生成")
+                                .on_click(move |_event, window, cx| {
+                                    window.close_dialog(cx);
+                                    let _ = page.update(cx, |page, cx| {
+                                        page.media_warning_ack = true;
+                                        page.start_generation(window, cx);
+                                    });
+                                }),
+                        ),
+                ))
+        });
+    }
+
+    /// 真正开始生成（确认框之后）。
+    fn begin_generation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if md.trim().is_empty() || name.trim().is_empty() || self.generation.read(cx).busy() {
             return;
         }

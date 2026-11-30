@@ -313,7 +313,19 @@ fn the_long_deck_has_sixty_distinct_content_pages() {
     assert_eq!(titles.len(), deck.len(), "标题有重复");
     assert!(deck[2].title.starts_with("01.01"), "{}", deck[2].title);
     assert_eq!(deck[2].section.as_deref(), Some("01"));
-    assert_eq!(deck[2 + 15].section.as_deref(), Some("02"));
+    // 复制到第二轮时章节号换成 02；轮长就是「全部版式」的内容页数（首张封面、
+    // 次张目录、末张结尾都不参与复制），不要写死某个下标。
+    let base_content = base.len() - 3;
+    assert_eq!(
+        deck[2 + base_content].section.as_deref(),
+        Some("02"),
+        "第二轮第一页的章节号"
+    );
+    assert!(
+        deck[2 + base_content].title.starts_with("02."),
+        "{}",
+        deck[2 + base_content].title
+    );
 
     // 蓝图全部通过最终校验（与真实生成后同一套规则）。
     let issues = validate_blueprints(&deck, &icon_index(), &HashSet::new());

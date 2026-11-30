@@ -453,6 +453,7 @@ mod tests {
             page_role: Some("content".to_string()),
             section_number: Some("01".to_string()),
             chart: None,
+            images: Vec::new(),
         }
     }
 
