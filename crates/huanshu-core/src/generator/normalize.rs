@@ -180,6 +180,8 @@ pub fn make_fallback_slide(
         .collect();
 
     SlideBlueprint {
+        stats: Vec::new(),
+        takeaway: None,
         layers_title: None,
         summary: None,
         ranking_title: None,
@@ -538,6 +540,24 @@ pub fn ensure_image_from_page_plan(slide: &mut SlideBlueprint, page: &PagePlan) 
 /// 数据以文档为准：无论模型漏掉、改写还是编造了 chart，都用 page plan 的原值覆盖。
 /// 必须在校验之前调用（生成后、每轮 repair 后），否则缺 chart 会触发 repair，
 /// 最后一轮换模板把图丢掉。
+/// 页面计划里的一句落点，投影到蓝图，供页面底部的结论带使用。
+/// 模型自己写了 `takeaway` 就保留；没有则用计划里的那一条（enrich 已经按页写过）。
+pub fn ensure_takeaway_from_page_plan(slide: &mut SlideBlueprint, page: &PagePlan) {
+    if slide
+        .takeaway
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|value| !value.is_empty())
+    {
+        return;
+    }
+    if let Some(takeaway) = page.takeaway.as_deref().map(str::trim) {
+        if !takeaway.is_empty() {
+            slide.takeaway = Some(takeaway.to_string());
+        }
+    }
+}
+
 pub fn ensure_chart_from_page_plan(slide: &mut SlideBlueprint, page: &PagePlan) {
     if slide.kind != SlideKind::ChartFocus {
         return;
@@ -897,6 +917,59 @@ pub fn apply_component_defaults(slide: &mut SlideBlueprint) {
                     desc: "待补充".to_string(),
                     icon: Some("i-carbon:idea".to_string()),
                     tone: Some("blue".to_string()),
+                });
+            }
+        }
+        SlideKind::StatBoard => {
+            // 3-4 个数字在 16:9，宽屏可到 6 个：一排 2-3 个大格，越宽越多。
+            slide.stats.truncate(3 + cols_multiplier);
+            let palette = ["blue", "green", "amber", "red"];
+            for (index, stat) in slide.stats.iter_mut().enumerate() {
+                stat.value = cut_at_clause(&clean_model_text(&stat.value), 12);
+                stat.label = cut_at_clause(&clean_model_text(&stat.label), 26);
+                if let Some(unit) = stat.unit.as_deref() {
+                    let unit = cut_at_clause(&clean_model_text(unit), 14);
+                    stat.unit = if unit.trim().is_empty() {
+                        None
+                    } else {
+                        Some(unit)
+                    };
+                }
+                if let Some(note) = stat.note.as_deref() {
+                    let note = cut_at_clause(&clean_model_text(note), 30);
+                    stat.note = if note.trim().is_empty() {
+                        None
+                    } else {
+                        Some(note)
+                    };
+                }
+                if stat
+                    .tone
+                    .as_deref()
+                    .map(|tone| !matches!(tone, "amber" | "blue" | "green" | "red"))
+                    .unwrap_or(true)
+                {
+                    stat.tone = Some(palette[index % palette.len()].to_string());
+                }
+                if stat.icon.as_deref().map(str::trim).unwrap_or("").is_empty() {
+                    stat.icon = None;
+                }
+            }
+            // A tile's value must be a figure: an appendix page produced
+            // "STO-TR-HFM-E" as a headline number, which is a name, not a stat.
+            slide.stats.retain(|stat| {
+                !stat.value.trim().is_empty()
+                    && !stat.label.trim().is_empty()
+                    && stat.value.chars().any(|ch| ch.is_ascii_digit())
+            });
+            if slide.stats.is_empty() {
+                slide.stats.push(crate::types::StatItem {
+                    value: "—".to_string(),
+                    unit: None,
+                    label: "待补充的关键数字".to_string(),
+                    note: None,
+                    tone: Some("blue".to_string()),
+                    icon: None,
                 });
             }
         }

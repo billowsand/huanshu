@@ -110,6 +110,25 @@ pub fn validate_blueprints(
                 "focus example slide requires at least one point",
             ));
         }
+        if slide.kind == SlideKind::StatBoard {
+            if slide.stats.len() < 2 {
+                issues.push(issue(idx, "stat board requires at least two stats"));
+            }
+            for (stat_idx, stat) in slide.stats.iter().enumerate() {
+                if stat.value.trim().is_empty() {
+                    issues.push(issue(
+                        idx,
+                        format!("stat board tile {} requires a value", stat_idx + 1),
+                    ));
+                }
+                if stat.label.trim().is_empty() {
+                    issues.push(issue(
+                        idx,
+                        format!("stat board tile {} requires a label", stat_idx + 1),
+                    ));
+                }
+            }
+        }
         if slide.kind == SlideKind::OutcomeGrid && slide.cards.is_empty() {
             issues.push(issue(idx, "outcome grid requires cards"));
         }

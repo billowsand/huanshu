@@ -16,7 +16,8 @@
         "note": null,
         "section": "02",
         "subtitle": null,
-        "title": "标题"
+        "title": "标题",
+        "takeaway": null
       },
       "message": "幻灯片 1/3 完成",
       "progress": 0.47999998927116394,
@@ -33,7 +34,8 @@
         "note": null,
         "section": "02",
         "subtitle": null,
-        "title": "标题"
+        "title": "标题",
+        "takeaway": null
       },
       "message": "幻灯片 1/3 完成",
       "progress": 0.47999998927116394,
@@ -66,7 +68,8 @@
         "note": null,
         "section": "02",
         "subtitle": null,
-        "title": "标题"
+        "title": "标题",
+        "takeaway": null
       },
       "message": "幻灯片 2/3 完成",
       "slide_index": 1,

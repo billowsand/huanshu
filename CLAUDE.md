@@ -290,13 +290,36 @@ Rust（变体与 `SlideBlueprint` 字段必须同时删干净，否则各处 str
 不变量：`UNIVERSAL_CONTENT_KINDS`（`feature_grid`、`section_list`）对任何内容页、任何比例都可用，
 兜底链依赖它保证总能找到可用 kind——给这两个模板加硬条件前先改兜底逻辑（有单测守护）。
 
+### 数字看板（`stat_board`）与每页落点（`takeaway`）
+
+一页如果论点落在几个数字上（1783 条评论、6 倍、540 起、64.4%），卡片网格会把数字埋进句子，
+所以有专门的数字版式：
+
+- 数据是 `SlideBlueprint.stats: Vec<StatItem>`（`value` / `unit` / `label` / `note` / `tone` / `icon`），
+  `value` **必须是数字**（位数、百分比、金额、倍数）；`normalize` 会丢掉不含数字的项，
+  否则附录页会把「STO-TR-HFM-E」当成大号数字。
+- 版式 `layouts/stat-board.typ`：每块是「左大数字 + 右说明/出处」的 KPI 面板，块按可用高度拉伸
+  （16:9 两列×两行、32:9 两列、48:9 三列），所以稀疏页也不会在页面上半截留一片空。
+  数字字号由块高推出来（`calc.min(height * 0.42, cover-title * 1.35)`），再用 `fit-height` 收进数字栏。
+- **怎么被选中**：`planning::assign_layouts` 末尾的 `is_figure_page` 会把「至少 3 条要点含数字、
+  数字要点占多数、没有图/图表、LLM 选的是卡片网格（feature_grid / outcome_grid / split_layers）」
+  的页改成 `stat_board`，理由里记 `[figures: …]`。这条是确定性兜底：模型倾向于按「四个环节」的结构
+  选卡片，读不出「这页讲的是数字」。`LAYOUT_RULES` 里它没有硬条件（图多图少都能用），只在提示词里描述。
+- `takeaway` 是**每页一句落点**，渲染成页面底部的结论带（左侧 primary 细线 + 半透明底）：
+  `enrich` 为每页写一条（≤30 字），`normalize::ensure_takeaway_from_page_plan` 投影到蓝图，
+  `content-page` 在正文下方 `place` 出来，并把它和页脚合成一条底部带。
+  - 新字段**必须同时写进该 kind 的 `editor_schema` `fields`**：`SlideBlueprint` 的 `Serialize` 会经
+    `slide_contract::project` 按编辑器字段表投影，漏了就会被序列化静默丢掉（DB、导出、预览都看不到）。
+  - 底部带用 `place` 放在一个定高块里。早前它跟着正文流走，正文高出几像素就把页脚挤到第二页
+    （一张幻灯片变两页）。版式自己算 `avail` 时要减掉 `bottom-h`，`content-page` 负责这部分。
+
 ### 兜底打分表（`generator/layout_scoring.rs`）
 
 LLM 没给出可用候选、repair 最后一轮换模板、生成兜底页时，用这张表给所有内容模板打分排序，
 再经上面的适用条件表过滤。它取代了旧的 `safe_fallback_kind` if 链（旧链规则顺序会让
 「summary + 2-4 要点 → outcome_grid」抢先截走 timeline/workflow/问题类页面）。
 
-- `PRIORS`：每个内容模板一行先验分（平局时偏向通用模板），单测要求恰好覆盖 14 个内容模板
+- `PRIORS`：每个内容模板一行先验分（平局时偏向通用模板），单测要求恰好覆盖 15 个内容模板
 - `SCORE_RULES`：每行「信号命中 → 给某模板加权重」，带 `signal` 标签；兜底候选的 `reason`
   会列出命中的前 3 个信号，可在 `02-layout-assignment.json` 里看到
 - 权重约定：具体结构信号（content_shape、warning、问题措辞）3-4，辅助信号 1.5-2，
@@ -423,7 +446,7 @@ LLM 回复即使不是合法 JSON（实测出现过单引号字符串），`cand
 独立的 workspace crate，由 `crates/huanshu-core/src/services/export.rs` 接入应用，界面在 `apps/huanshu-native/src/export.rs` 显示进度与结果（见下方「应用接入」）。它在进程内嵌入 Typst 编译器，把 `SlideBlueprint`
 JSON 直接排版成矢量 PDF，不依赖浏览器和 typst CLI。它也是**唯一的幻灯片渲染器**（屏幕上的缩略图、演示、编辑器预览都是它
 光栅化的 PNG，见下方「Typst 缩略图」），Vue 模板已于 2026-10 删除。原先它是 Vue 模板之外的另一套
-版式实现。19 个模板（`SUPPORTED_KINDS`）与全部 6 个主题（`SUPPORTED_THEMES`：便签·稿纸、终端·纸/墨、报刊·钴蓝、暗·琥珀/星图）都已移植；
+版式实现。20 个模板（`SUPPORTED_KINDS`）与全部 6 个主题（`SUPPORTED_THEMES`：便签·稿纸、终端·纸/墨、报刊·钴蓝、暗·琥珀/星图）都已移植；
 未知主题 id 回落到便签（`main.typ` 的 `themes` 表兜底，`services/export.rs` 会把回落记进导出报告）。以后新增的模板在移植前
 会渲染成「Typst 版式尚未实现」占位页，不会丢页，导出结果弹窗会列出这些页。
 
@@ -464,6 +487,8 @@ JSON 直接排版成矢量 PDF，不依赖浏览器和 typst CLI。它也是**�
   - 文本用 `line-box` 模拟 CSS 行高。
   - 模型输出的字符串一律经过 `rich()` 或作为纯文本渲染，**绝不拼成 Typst 标记**（有注入测试守护）。
   - 垂直居中用 `center-v`，**不要用 `align(horizon)`**：它会被继承进每个子网格单元格。
+    同理，把一行卡片居中**不要写 `align(center, row)`**：对齐会继承进卡片里的每一段文字，标题、正文、
+    条目全被居中（5 张卡片 3+2 的末行曾整张居中）。用 `pad(left: (width - row-width) / 2, row)` 把行推到中间。
   - 内容自适应用 `fit-height`：先测量，再二分搜索缩放系数（下限 0.4）。仍放不下时裁切，并发出
     `<slide-overflow>` 标记，Rust 侧在 `Rendered.overflows` 里报告。一页幻灯片必须恰好是一个 PDF 页面。
     裁切时内层块必须拿到实测的完整高度并设为 `breakable: false`，否则可分页的子块会被拆成片段叠在一起。
@@ -653,31 +678,47 @@ cargo run -p slide-typst --example render_fixture -- --png
 三张卡片横在一行、正文两行、上下各留一大片空白。现在的做法分三层：
 
 **1. 生成侧要多写内容**（`generator/slides.rs` 的 `canvas_rules(aspect)`，作为提示词里的
-`Canvas:` 一条）：32:9 要求 4-6 张卡片 / 4-6 个要点 / 4-6 步 / 3-5 阶段等，每条正文 2-3 句
-（约 60-110 个汉字、引用原文的事实与数字，**不许以省略号结尾**）；48:9 再高一档。
+`Canvas:` 一条）：32:9 要求 4-6 张卡片 / 4-6 个要点 / 4-6 步 / 3-5 阶段等；48:9 再高一档。
+宽屏还要**把结构字段填满**，否则页面就是一列段落加半页空白：卡片类（feature_grid / outcome_grid /
+issue_stack）`body` 只留一句（≤50 字），另加 3-4 条 `items`（每条 ≤18 字）和一句 `conclusion`；
+section_intro 预览卡两句（50-80 字）；split_layers 每层一句完整的话；media 要点两句。
+所有字段都引用原文的事实、数字、人名与日期，**不许以省略号结尾、不许截断数字**。
 `planning.rs` 的 enrich 也按比例放宽 `key_points`（16:9 1-6 / 32:9 3-8 / 48:9 4-10）。
+
+封面与结尾由 `planning::assemble_slides` / `make_closing_slide` 组装，**不要往里写模型名或「由 … 生成」**：
+那会让成品看着像验收样张。封面的标题带竖线（`讲稿（40 分钟）｜大模型…`）时，按竖线拆成「眉题进 badges +
+后半段作 title」（`split_cover_title`），副标题取章节名（最多 5 个、` · ` 连接，`cover_subtitle`），
+没有章节就留空；结尾只保留 `Q&A` 徽章。
 数量上限必须同步放宽，否则模型写了也会被截掉：`normalize.rs` 与 `validate.rs` 都用
 `AspectRatio::wide_factor()` / `card_limit()` / `sequence_limit()`（卡片类 ×1/2/3，
 步骤/阶段/时间线每多一块 16:9 只 +2）。**改一处上限就要改另一处**（有单测
 `wide_pages_keep_more_cards` / `wide_sequences_grow_by_two_slots` 与
 `wide_canvases_ask_for_more_content_than_they_allow` 守住）。
 
-**2. 版式侧把标题挪成左栏**（`lib/components.typ::content-page` 的 `lead: true`）：32:9 / 48:9 下
-标题、章节号、副标题进左侧 28%（48:9 为 22%）一栏，正文拿到剩余宽度与整页高度——一页读起来像
-两个 16:9 面板并排。`media` 版式自己已经分文字/图片两栏，传 `lead: false`。窄标题在左栏里用
-`fit-height` 缩，不会溢出。`main.typ` 另给宽屏乘一个字号系数（32:9 ×1.12、48:9 ×1.2，
-`wide-type-boost`），稀疏页的字才不会显得小。
+**2. 版式侧把标题带铺满整行**（`lib/components.typ::content-page` 的 `lead: true`）：32:9 / 48:9 下
+标题带横跨整页——章节号、标题在左，副标题当「断言」右对齐，下面一条细线；正文拿到**整页宽度**
+和它之下的高度（`wide-header`）。早先把标题放进左侧 28%（48:9 为 22%）的一栏，标题栏下半截空着、
+正文又少三成宽，一页只能排两列半；铺满整行后同样高度能排四列。长副标题在右侧折行，标题带自己
+变高。`main.typ` 另给宽屏乘一个字号系数（32:9 ×1.12、48:9 ×1.2，`wide-type-boost`）。
+
+**稀疏页还会「长大」**：`fit-page`（`lib/components.typ`）在宽屏把 `fit-height` 的上限抬到
+`wide-fit-max = 1.5`——卡片、内边距、间距一起放大到填满高度，密页仍由 `fit-height` 缩回来；
+16:9 的 `max` 保持 1，几何逐像素不变。
 
 **3. 每个版式的宽屏构图**（`layouts/*.typ`，都只看 `aspect-of(ctx)`，不看页面字段）：
 
 - `section_intro`：右侧不再是一行 3-4 张高卡片，而是整宽的「章节议程」行（`row-card`，
   6 张以上分两列），行高平分整页。
-- `center_grid`：左侧 hero（badge / 标题 / 强调行 / footer），右侧磁贴 2×2（5 张以上 3 列）；
-  16:9 仍是原来的居中一列。
-- `feature_grid` / `outcome_grid`：卡片超过 3 张时换行成 3 列（48:9 为 4 列），2 行铺满高度。
+- `cover`：宽屏是海报式构图——标题块在左，右侧一条装订线 + 描边页码（`幻述 / PRESENTATION`），
+  标题走 `balanced`（`text-wrap: balance` 的移植），长标题不会在第二行只剩两三个字；
+  居中版放在 2 倍宽的画布上只剩中间一竖条。16:9 仍是居中版。
+- `center_grid`：宽屏是标题带 + 整宽磁贴：≤4 张一行、5 张一行（「五根柱子」）、6 张 3+3、更多 4 列，
+  末行不足时居中；16:9 仍是原来的居中一列。
+- `feature_grid` / `outcome_grid`：≤4 张一行；更多时 32:9 三列、48:9 四列，末行居中。
+- `media`：不再传 `lead: false`，标题带一样铺满整行；图片区超宽时仍是一行等高铺开
+  （见「素材库图片与按页插入」）。
 - `split_layers`：右侧层级条改成等高卡片（`right-content-spread`），按整页高度平分。
 - `step_flow`：宽屏且 ≥4 步时改用竖向流程（节点列 + 整宽卡片），一行卡片会只剩中间一条。
-- `media`：超宽时图片区一律一行等高铺开（见「素材库图片与按页插入」）。
 
 **验收基准**：用户真实 32:9 牌组（`%LOCALAPPDATA%\auto-slidev-studio`）只读复制到
 `target/real-copy-home`，用 `render_fixture --aspect ratio_32x9 --theme dark-yellow` 逐页目检；

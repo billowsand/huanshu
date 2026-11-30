@@ -171,6 +171,6 @@
 
       stack(spacing: gap, heading, ..rows, ..if conclusions != none { (conclusions,) })
     }
-    fit-height(w, h, build, slide-index: ctx.index)
+    fit-page(ctx, w, h, build)
   })
 }

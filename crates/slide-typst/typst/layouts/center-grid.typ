@@ -33,8 +33,11 @@
     // Grid rows stretch: every tile in a row takes the tallest one's height.
     let height = calc.max(..row.map(item => measure(block(width: col-w - 2 * inset.x, tile-body(ctx, item, f))).height))
     let height = height + inset.top + inset.bottom
-    // A short last row stays on the column tracks, left-aligned like CSS grid.
-    grid(columns: (col-w,) * cols, column-gutter: gap, ..row.map(item => sheet(
+    // A short last row stays on the column tracks and is centred under the full
+    // rows, so a 4+2 or 4+3 layout does not leave a hole at the right edge.
+    // Pad instead of `align(center, …)`: alignment is inherited, so centring the
+    // row would also centre the tiles' icon, title and copy.
+    let cells = grid(columns: (col-w,) * row.len(), column-gutter: gap, ..row.map(item => sheet(
       ctx,
       col-w,
       height,
@@ -46,6 +49,9 @@
       ruled: true,
       tile-body(ctx, item, f),
     )))
+    if row.len() < cols {
+      pad(left: (width - (col-w * row.len() + gap * (row.len() - 1))) / 2, cells)
+    } else { cells }
   }))
 }
 
@@ -89,10 +95,8 @@
   }
 }
 
-// Hero column of a wide page: badge, title, accent, rule and footer stacked on
-// the left, while the tiles take the right half of the canvas. The stack keeps
-// its natural height — a fixed-height block would make `fit-height` measure the
-// box instead of the content and never shrink an overlong title.
+// Hero column of the *16:9* page — kept for the centered composition only;
+// wide pages use the shared full-width header instead.
 #let hero-column(ctx, slide, width, f) = {
   let th = ctx.theme
   let badge = slide.at("badge", default: none)
@@ -128,21 +132,40 @@
   if aspect == "ratio_16x9" {
     fit-height(size.width, size.height, f => column(ctx, slide, size.width, f), slide-index: ctx.index, center: true)
   } else {
-    // 32:9 / 48:9: the centered memo column leaves two thirds of the canvas
-    // empty. Put the badge/title on the left and the tiles on the right, two
-    // rows when there are more than four.
-    let lead-w = size.width * 0.28
-    let gutter = 24 * px
-    let grid-w = size.width - lead-w - gutter
-    let cols = if items.len() <= 2 { calc.max(items.len(), 1) } else if items.len() <= 4 { 2 } else { 3 }
-    let tiles = if items.len() > 0 {
-      fit-height(grid-w, size.height, f => tile-grid(ctx, items, cols, grid-w, f), slide-index: ctx.index, center: true)
+    // 32:9 / 48:9: a centered memo column leaves two thirds of the canvas
+    // empty. Use the shared full-width header band, then lay the tiles out
+    // across the whole canvas — four to a row, since the page is twice as wide
+    // as it is tall.
+    let badge = if has(slide.at("badge", default: none)) { slide.badge } else { "总结" }
+    let header = block(width: size.width, wide-header(
+      ctx,
+      slide,
+      size.width,
+      badge: badge,
+      accent: slide.at("accent", default: none),
+    ))
+    let head-h = measure(header).height
+    let footer = slide.at("footer", default: none)
+    let foot = if has(footer) {
+      block(width: size.width, align(center, txt(ctx, "caption", ctx.ty.meta, 1.45, rich(footer))))
     } else { none }
-    grid(
-      columns: (lead-w, grid-w),
-      column-gutter: gutter,
-      fit-height(lead-w, size.height, f => hero-column(ctx, slide, lead-w, f), slide-index: ctx.index, center: true),
-      tiles,
-    )
+    let foot-h = if foot == none { 0pt } else { measure(foot).height + 14 * px }
+    let avail = size.height - head-h - foot-h
+    // Tiles per row: up to four fit side by side on a 2×/3× canvas; five stay
+    // on one line ("five pillars"), six split 3+3 and more go 4+4+…
+    let n = items.len()
+    let cols = if n <= 4 { calc.max(n, 1) } else if n == 5 { 5 } else if n == 6 { 3 } else { 4 }
+    header
+    if items.len() > 0 {
+      block(
+        width: size.width,
+        height: avail,
+        fit-height(size.width, avail, f => tile-grid(ctx, items, cols, size.width, f), slide-index: ctx.index, center: true, max: wide-fit-max),
+      )
+    }
+    if foot != none {
+      v(14 * px)
+      foot
+    }
   }
 })

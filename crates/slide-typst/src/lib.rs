@@ -148,6 +148,10 @@ const TEMPLATES: &[(&str, &str)] = &[
         "/layouts/chart-focus.typ",
         include_str!("../typst/layouts/chart-focus.typ"),
     ),
+    (
+        "/layouts/stat-board.typ",
+        include_str!("../typst/layouts/stat-board.typ"),
+    ),
     // Vendored Typst package (see typst/vendor/mitex/typst.toml for provenance;
     // `arrow-handle` in standard.typ is patched locally). Its spec files build
     // the eval scope for converted LaTeX math spans.
@@ -190,6 +194,7 @@ pub const SUPPORTED_KINDS: &[&str] = &[
     "outcome_grid",
     "center_grid",
     "chart_focus",
+    "stat_board",
 ];
 
 /// 本平台的默认中文字体：设置页「恢复默认」、界面字体与 Typst 兜底链都从这里取。

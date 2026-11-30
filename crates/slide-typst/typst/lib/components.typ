@@ -27,7 +27,13 @@
 )
 
 #let tone-of(ctx, name, default: "amber") = {
-  let resolve(n) = tone-aliases.at(n, default: n)
+  // A missing or non-string tone (`null` from hand-edited JSON, a model that
+  // wrote a tone name the theme does not know) must degrade to neutral instead
+  // of failing the whole deck: one bad field would break the compile.
+  let resolve(n) = {
+    let n = if type(n) == str { n } else { "neutral" }
+    tone-aliases.at(n, default: n)
+  }
   let fallback = ctx.theme.tones.at(resolve(default), default: ctx.theme.tones.amber)
   if has(name) { ctx.theme.tones.at(resolve(name), default: fallback) } else { fallback }
 }
@@ -194,84 +200,159 @@
   align(center, txt(ctx, "caption", ctx.ty.caption, 1.5, rich(value)))
 }
 
-// Left title column of a wide (32:9 / 48:9) content page.
+// Neutral or toned label pill (`.tag-pill` under light-notes).
+#let tag-pill(ctx, value, tone: none, size: auto) = {
+  let t = if tone == none { ctx.theme.tones.neutral } else { tone }
+  box(
+    fill: t.bg,
+    stroke: 1 * px + t.border,
+    radius: ctx.theme.radius.pill * px,
+    inset: (x: 12 * px, y: 2 * px),
+    txt(
+      ctx,
+      "caption",
+      if size == auto { ctx.ty.subtitle } else { size },
+      1.5,
+      value,
+      fill: t.text,
+      tracking: ctx.theme.tracking.label,
+    ),
+  )
+}
+
+// Header band of a wide (32:9 / 48:9) content page.
 //
-// A 16:9 header leaves two thirds of an ultra-wide canvas empty: the title is
-// one line at the top and the body sits under it with the full width. On wide
-// aspects `content-page` moves the header into its own 16:9-ish column and the
-// body gets the rest — the page reads as two slides side by side, and the body
-// no longer has to be stretched to the whole canvas.
-#let lead-column(ctx, slide, width, height) = {
+// A 16:9 header puts one line of title at the top left and leaves the rest of
+// that row empty; a title *column* (the previous approach) then leaves most of
+// the column empty instead, and the body loses a third of the width. Neither
+// uses an ultra-wide canvas well.
+//
+// This band spans the full width and reads like a briefing header: the section
+// tag (or a badge pill) and title on the left, the subtitle as a right-aligned
+// claim on the same baseline, a hairline underneath. The body then gets the
+// whole width below it, so a page can hold three or four real columns instead
+// of two and a half.
+//
+// `badge` / `accent` let center_grid reuse the band: its pill replaces the
+// section tag and its second title line sits under the title.
+#let wide-header(ctx, slide, width, badge: none, accent: none) = {
   let th = ctx.theme
   let section = slide.at("section", default: none)
   let subtitle = slide.at("subtitle", default: none)
-  let build(f) = {
-    if has(section) {
-      txt(ctx, "number", ctx.ty.meta * f, 1.4, section, fill: th.primary, tracking: 0.08em)
-      v(10 * px * f)
-    }
-    txt(
+  let lead = ()
+  if badge != none {
+    lead.push(tag-pill(ctx, badge, size: ctx.ty.subtitle))
+  } else if has(section) {
+    lead.push(txt(ctx, "number", ctx.ty.meta, 1.4, section, fill: th.primary, tracking: 0.12em))
+  }
+  lead.push(txt(ctx, "title", ctx.ty.title * 1.04, 1.14, slide.title, tracking: th.tracking.title))
+  if has(accent) {
+    lead.push(txt(
       ctx,
       "title",
-      ctx.ty.title * 1.08 * f,
-      1.18,
-      slide.title,
+      ctx.ty.title * 1.04,
+      1.14,
+      accent,
+      fill: if is-terminal(ctx) or is-glass(ctx) { th.ink } else { th.primary },
       tracking: th.tracking.title,
-    )
-    v(0.7 * rem * f)
-    divider-line(ctx, 72 * px, height: 2 * px)
-    if has(subtitle) {
-      v(1.1 * rem * f)
-      txt(ctx, "subtitle", ctx.ty.subtitle * f, 1.5, subtitle, fill: th.muted)
-    }
+    ))
   }
-  block(
-    width: width,
-    height: height,
-    fit-height(width, height, build, slide-index: ctx.index, center: true),
+  // The claim keeps to the right end of the band; a long subtitle wraps there
+  // rather than pushing the title into a narrow column.
+  let claim-w = calc.min(width * 0.4, 980 * px)
+  let claim = if has(subtitle) {
+    block(width: claim-w, align(right, txt(ctx, "subtitle", ctx.ty.subtitle, 1.5, subtitle, fill: th.muted)))
+  } else { none }
+  grid(
+    columns: if claim != none { (1fr, claim-w) } else { (1fr,) },
+    column-gutter: 56 * px,
+    align: bottom,
+    stack(spacing: 9 * px, ..lead),
+    ..if claim != none { (claim,) } else { () },
   )
+  v(13 * px)
+  if is-editorial(ctx) { line(length: 100%, stroke: 1 * px + th.edge) } else {
+    divider-line(ctx, 100%, height: 2 * px, faded: true)
+  }
+  v(14 * px)
 }
+
+// Wide pages have the height of a 16:9 page but twice the width, so a body
+// laid out at its natural size leaves the lower half of the canvas empty.
+// Card layouts allow the fitted factor to grow past 1 on wide aspects: fonts,
+// paddings and gaps scale together until the page is filled, and `fit-height`
+// still shrinks a dense page back. 16:9 keeps the original cap of 1 so its
+// geometry does not change.
+#let wide-fit-max = 1.5
+
+#let fit-page(ctx, width, height, build, center: true) = fit-height(
+  width,
+  height,
+  build,
+  slide-index: ctx.index,
+  center: center,
+  max: if aspect-of(ctx) == "ratio_16x9" { 1 } else { wide-fit-max },
+)
 
 // The standard content page: header on top, optional footnote at the bottom,
 // and `body(width, height)` laid out in exactly the space left between them.
 //
-// On 32:9 / 48:9 the header becomes a left column and `body` gets the remaining
-// width and full height (`lead: false` keeps the classic top header for layouts
-// that already split the page themselves, e.g. media).
+// On 32:9 / 48:9 the header becomes a full-width band (`wide-header`) instead
+// of the 16:9 title + label bar, and `body` gets the whole width and full
+// height beneath it. `lead: false` keeps the 16:9 header on wide pages for
+// layouts that already split the page themselves (e.g. media).
+// One-line takeaway at the foot of a content page: a tinted band with a tone
+// rule on the left, so every page can state its point the way a briefing does.
+// Optional — pages without a takeaway render exactly as before.
+#let takeaway-band(ctx, value) = {
+  let th = ctx.theme
+  block(
+    width: 100%,
+    fill: th.primary.transparentize(93%),
+    stroke: (left: 3 * px + th.primary, rest: 1 * px + th.edge),
+    radius: if is-glass(ctx) { 8 * px } else { 3 * px },
+    inset: (x: 16 * px, y: 6 * px),
+    txt(ctx, "body", ctx.ty.body * 0.92, 1.35, value, fill: th.ink),
+  )
+}
+
 #let content-page(ctx, slide, body, footer: none, footer-gap: 16, subtitle-gap: 8, gap-after-header: 0, lead: true) = layout(size => {
   let aspect = aspect-of(ctx)
-  if lead and aspect != "ratio_16x9" {
-    let share = if aspect == "ratio_48x9" { 0.22 } else { 0.28 }
-    let lead-w = size.width * share
-    let gutter = 24 * px
-    let body-w = size.width - lead-w - gutter
-    // The footnote belongs to the content: it centers under the body column,
-    // not the whole page. The lead column already carries the section number,
-    // so the corner watermark is skipped on this branch.
-    let foot = footnote-line(ctx, footer, gap: footer-gap)
-    let foot-h = if foot == none { 0pt } else { measure(block(width: body-w, foot)).height }
-    let avail = size.height - foot-h
-    grid(
-      columns: (lead-w, body-w),
-      column-gutter: gutter,
-      lead-column(ctx, slide, lead-w, avail),
-      block(width: body-w, height: avail, body(body-w, avail)),
-    )
-    if foot != none {
-      grid(columns: (lead-w, body-w), column-gutter: gutter, [], foot)
-    }
+  let takeaway = slide.at("takeaway", default: none)
+  let take = if takeaway != none and str(takeaway).trim() != "" {
+    takeaway-band(ctx, str(takeaway))
+  } else { none }
+  let foot = footnote-line(ctx, footer, gap: footer-gap)
+  // The takeaway and the footnote form one bottom band. It is placed at the
+  // page bottom instead of flowing after the body: a body that measures a few
+  // pixels too tall used to push the footnote onto a second page, which a
+  // slide can never have. The whole page is a fixed-height block so `place`
+  // anchors to the page and not to the content's own height.
+  let bottom-band = stack(spacing: 8 * px, ..if take != none { (take,) } else { () }, ..if foot != none {
+    (foot,)
+  } else { () })
+  let has-bottom = take != none or foot != none
+  let bottom-h = if has-bottom {
+    measure(block(width: size.width, bottom-band)).height
+  } else { 0pt }
+  let body-h = size.height - bottom-h - gap-after-header * px
+  let header = if lead and aspect != "ratio_16x9" {
+    block(width: size.width, wide-header(ctx, slide, size.width))
   } else {
-    let foot = footnote-line(ctx, footer, gap: footer-gap)
-    let foot-h = if foot == none { 0pt } else { measure(block(width: size.width, foot)).height }
-    let header = block(width: size.width, slide-header(ctx, slide, subtitle-gap: subtitle-gap))
-    let header-h = measure(header).height
-    let avail = size.height - header-h - foot-h - gap-after-header * px
     section-num(ctx, slide.at("section", default: none))
+    block(width: size.width, slide-header(ctx, slide, subtitle-gap: subtitle-gap))
+  }
+  block(width: size.width, height: size.height, {
     header
     v(gap-after-header * px)
-    block(width: size.width, height: avail, body(size.width, avail))
-    foot
-  }
+    block(width: size.width, height: body-h - measure(header).height, body(
+      size.width,
+      body-h - measure(header).height,
+    ))
+    if has-bottom {
+      place(bottom + left, block(width: size.width, bottom-band))
+    }
+  })
 })
 
 // Paper card used by `.glass-card` under this theme.
@@ -354,26 +435,6 @@
     txt(ctx, "body", ctx.ty.note * f, 1.5, rich(value, emphasis: ctx.theme.primary)),
   ),
 )
-
-// Neutral or toned label pill (`.tag-pill` under light-notes).
-#let tag-pill(ctx, value, tone: none, size: auto) = {
-  let t = if tone == none { ctx.theme.tones.neutral } else { tone }
-  box(
-    fill: t.bg,
-    stroke: 1 * px + t.border,
-    radius: ctx.theme.radius.pill * px,
-    inset: (x: 12 * px, y: 2 * px),
-    txt(
-      ctx,
-      "caption",
-      if size == auto { ctx.ty.subtitle } else { size },
-      1.5,
-      value,
-      fill: t.text,
-      tracking: ctx.theme.tracking.label,
-    ),
-  )
-}
 
 // Fallback page for kinds that have no Typst layout yet: keeps the deck
 // complete and makes the gap visible instead of silently dropping the slide.

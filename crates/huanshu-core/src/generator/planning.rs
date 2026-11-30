@@ -674,24 +674,60 @@ pub fn pick_different_kind(
         })
 }
 
+/// `讲稿（40 分钟）｜大模型等关键技术…` → the part after the bar becomes the
+/// cover title and the rubric before it a badge. A title that carries a series
+/// or document kind reads like a file name on a cover, and the cover takes a
+/// badge above the title anyway; titles without a bar pass through untouched.
+fn split_cover_title(title: &str) -> (String, Vec<String>) {
+    for separator in ["｜", " | "] {
+        if let Some((left, right)) = title.split_once(separator) {
+            let (left, right) = (left.trim(), right.trim());
+            if left.chars().count() >= 2 && right.chars().count() >= 2 {
+                return (right.to_string(), vec![left.to_string()]);
+            }
+        }
+    }
+    (title.trim().to_string(), Vec::new())
+}
+
+/// Cover line under the title: the chapter names, which say what the talk
+/// covers. A model stamp ("由 … 分阶段生成") says nothing about the content.
+fn cover_subtitle(doc: &ParsedDocument) -> Option<String> {
+    let names: Vec<&str> = doc
+        .sections
+        .iter()
+        .map(|section| section.title.trim())
+        .filter(|title| !title.is_empty())
+        .take(5)
+        .collect();
+    if names.len() >= 2 {
+        Some(names.join(" · "))
+    } else {
+        None
+    }
+}
+
 pub async fn assemble_slides(
     client: &LmStudioClient,
     config: &GenerationConfig,
     doc: &ParsedDocument,
     page_plans: &[PagePlan],
     mut content_slides: Vec<SlideBlueprint>,
-    model: &str,
+    _model: &str,
 ) -> Vec<SlideBlueprint> {
     let mut slides = Vec::with_capacity(content_slides.len() + 3);
+    let (cover_title, cover_badges) = split_cover_title(&doc.title);
     slides.push(SlideBlueprint {
+        stats: Vec::new(),
+        takeaway: None,
         layers_title: None,
         summary: None,
         ranking_title: None,
         kind: SlideKind::Cover,
         aspect_ratio: Some(config.aspect_ratio),
         section: None,
-        title: doc.title.clone(),
-        subtitle: Some(format!("由 {} 分阶段生成", model)),
+        title: cover_title,
+        subtitle: cover_subtitle(doc),
         badge: None,
         accent: None,
         note: None,
@@ -704,7 +740,7 @@ pub async fn assemble_slides(
         chart: None,
         placeholder: None,
         side_width: None,
-        badges: vec![model.to_string(), "幻述".to_string()],
+        badges: cover_badges,
         overview_items: Vec::new(),
         cards: Vec::new(),
         panels: Vec::new(),
@@ -726,7 +762,7 @@ pub async fn assemble_slides(
     });
     slides.push(make_overview_slide(client, config, doc, page_plans).await);
     slides.append(&mut content_slides);
-    slides.push(make_closing_slide(model, config.aspect_ratio));
+    slides.push(make_closing_slide(config.aspect_ratio));
     slides
 }
 
@@ -788,6 +824,8 @@ pub async fn make_overview_slide(
     };
 
     SlideBlueprint {
+        stats: Vec::new(),
+        takeaway: None,
         layers_title: None,
         summary: None,
         ranking_title: None,
@@ -830,8 +868,10 @@ pub async fn make_overview_slide(
     }
 }
 
-pub fn make_closing_slide(model: &str, aspect_ratio: AspectRatio) -> SlideBlueprint {
+pub fn make_closing_slide(aspect_ratio: AspectRatio) -> SlideBlueprint {
     SlideBlueprint {
+        stats: Vec::new(),
+        takeaway: None,
         layers_title: None,
         summary: None,
         ranking_title: None,
@@ -852,7 +892,7 @@ pub fn make_closing_slide(model: &str, aspect_ratio: AspectRatio) -> SlideBluepr
         chart: None,
         placeholder: None,
         side_width: None,
-        badges: vec!["Q&A".to_string(), model.to_string()],
+        badges: vec!["Q&A".to_string()],
         overview_items: Vec::new(),
         cards: Vec::new(),
         panels: Vec::new(),
@@ -977,7 +1017,7 @@ pub async fn enrich_one_page_plan(
         )
     };
     let user = format!(
-        "Document title: {}\n\nPage plan to enrich:\n{}\n\nEnrich only these fields:\n- objective: one concise Chinese sentence describing the communication goal.\n- key_points: {key_points_range} short Chinese bullet-like points capturing the page's actual content.\n- takeaway: optional one-line takeaway in Chinese.\n- content_shape: one of overview, summary, comparison, architecture, timeline, workflow, matrix.\n- layout_intent: short English phrase describing the ideal visual arrangement.\n- visual_need: one of text_only, image_optional, image_required.\n- object_count: one of single, pair, multi.\n- argument_mode: one of parallel, sequential, layered, summary, evidence, causal, warning.\n- density: one of low, medium, high.{canvas}\n\nRules:\n- Preserve page_id exactly.\n- Use the page's source_excerpt and headings as the primary evidence.\n- key_points must be faithful to the source and not generic filler.\n\nReturn JSON: {{\"pages\": [{{...}}]}}",
+        "Document title: {}\n\nPage plan to enrich:\n{}\n\nEnrich only these fields:\n- objective: one concise Chinese sentence describing the communication goal.\n- key_points: {key_points_range} short Chinese bullet-like points capturing the page's actual content.\n- takeaway: one line (30 Chinese characters at most) stating what the page argues. Required unless the page has no argument of its own.\n- content_shape: one of overview, summary, comparison, architecture, timeline, workflow, matrix.\n- layout_intent: short English phrase describing the ideal visual arrangement.\n- visual_need: one of text_only, image_optional, image_required.\n- object_count: one of single, pair, multi.\n- argument_mode: one of parallel, sequential, layered, summary, evidence, causal, warning.\n- density: one of low, medium, high.{canvas}\n\nRules:\n- Preserve page_id exactly.\n- Use the page's source_excerpt and headings as the primary evidence.\n- key_points must be faithful to the source and not generic filler.\n\nReturn JSON: {{\"pages\": [{{...}}]}}",
         doc.title,
         serde_json::to_string_pretty(base_plan).unwrap_or_default(),
     );
@@ -1035,7 +1075,7 @@ pub async fn layout_candidates_for_page(
         rules.allowed_names.join(", ")
     );
     let user = format!(
-        "Page plan:\n{}\n\nRank up to 3 distinct suitable component kinds for this page, ordered by fitness, choosing only from the allowed kinds.\nScore each kind only by how well it fits THIS page. Deck-level variety is handled separately, so do not lower a good fit's score just to vary layouts, and give honest scores to the 2nd and 3rd choices.\n\n{}\n\nReturn JSON:\n{{\"candidates\": [{{\"kind\": \"...\", \"score\": 1-10, \"reason\": \"...\"}}, ...]}}",
+        "Page plan:\n{}\n\nRank up to 3 distinct suitable component kinds for this page, ordered by fitness, choosing only from the allowed kinds.\nScore each kind only by how well it fits THIS page. Deck-level variety is handled separately, so do not lower a good fit's score just to vary layouts, and give honest scores to the 2nd and 3rd choices.\nFigures rule: when the page's key points are mainly figures — three or more distinct counts, shares, amounts or date spans — and the page has no step-by-step or two-sided structure, the page is about those numbers: put `stat_board` first and give the card layouts lower scores, because a paragraph card buries the numbers.\n\n{}\n\nReturn JSON:\n{{\"candidates\": [{{\"kind\": \"...\", \"score\": 1-10, \"reason\": \"...\"}}, ...]}}",
         serde_json::to_string_pretty(page_plan).unwrap_or_default(),
         rules.rules_text,
     );
@@ -1277,9 +1317,23 @@ pub fn assign_layouts(
                     slide_kind_name(&list[0].kind)
                 )
             };
+            // A page whose points are almost all figures is a numbers page.
+            // The model tends to read such a page's structure ("four aspects")
+            // and pick a card grid, which buries the figures in prose; the
+            // numbers board is what the content actually asks for.
+            let kind = if is_figure_page(page, &chosen.kind) {
+                SlideKind::StatBoard
+            } else {
+                chosen.kind.clone()
+            };
+            let reason = if kind == SlideKind::StatBoard && chosen.kind != SlideKind::StatBoard {
+                format!("{reason} [figures: the page's points are mostly numbers]")
+            } else {
+                reason
+            };
             LayoutPlan {
                 page_id: page.page_id.clone(),
-                kind: chosen.kind.clone(),
+                kind,
                 title: page.page_title.clone(),
                 subtitle: None,
                 section_label: None,
@@ -1287,6 +1341,35 @@ pub fn assign_layouts(
             }
         })
         .collect()
+}
+
+/// Whether the page is carried by its figures rather than by structure: at
+/// least three of its points contain a number and they are the majority, no
+/// image or chart competes for the canvas, and the chosen layout is a prose
+/// card grid (a process/timeline/compare already carries its own structure).
+fn is_figure_page(page: &PagePlan, chosen: &SlideKind) -> bool {
+    if !page.images.is_empty() || page.chart.is_some() {
+        return false;
+    }
+    if !matches!(
+        chosen,
+        SlideKind::FeatureGrid | SlideKind::OutcomeGrid | SlideKind::SplitLayers
+    ) {
+        return false;
+    }
+    let points = &page.key_points;
+    if points.len() < 3 {
+        return false;
+    }
+    let with_figures = points.iter().filter(|point| contains_figure(point)).count();
+    with_figures >= 3 && with_figures * 2 >= points.len()
+}
+
+/// A digit group: "1783", "64.4%", "6×" count; a lone year inside a sentence
+/// still counts as one group, which is why `is_figure_page` wants three points
+/// with figures and not merely three digits.
+fn contains_figure(text: &str) -> bool {
+    text.chars().any(|ch| ch.is_ascii_digit())
 }
 
 fn overuse_cap(content_pages: usize) -> usize {
@@ -1565,6 +1648,66 @@ fn fallback_overview_section_desc(section: &Section, page_plans: &[PagePlan]) ->
 mod tests {
     use super::*;
     use crate::input::Subsection;
+
+    #[test]
+    fn cover_takes_the_talk_title_after_the_bar_and_keeps_the_rubric_as_a_badge() {
+        let (title, badges) =
+            split_cover_title("讲稿（40 分钟）｜大模型等关键技术在认知战上的实践运用");
+        assert_eq!(title, "大模型等关键技术在认知战上的实践运用");
+        assert_eq!(badges, vec!["讲稿（40 分钟）".to_string()]);
+    }
+
+    #[test]
+    fn cover_title_without_a_bar_stays_whole_and_carries_no_badge() {
+        let (title, badges) = split_cover_title("认知攻防年度复盘");
+        assert_eq!(title, "认知攻防年度复盘");
+        assert!(badges.is_empty());
+        // A bar with an empty side is punctuation, not a rubric.
+        let (title, badges) = split_cover_title("｜只有后半段");
+        assert_eq!(title, "｜只有后半段");
+        assert!(badges.is_empty());
+    }
+
+    #[test]
+    fn cover_subtitle_lists_the_chapters_instead_of_a_model_stamp() {
+        let doc = ParsedDocument {
+            title: "讲稿".into(),
+            intro: Vec::new(),
+            sections: [
+                "形势变化",
+                "技术地图",
+                "问题分析",
+                "能力重塑",
+                "基础支撑",
+                "附录",
+            ]
+            .iter()
+            .map(|title| Section {
+                title: title.to_string(),
+                paragraphs: Vec::new(),
+                subsections: Vec::new(),
+                charts: Vec::new(),
+                images: Vec::new(),
+            })
+            .collect(),
+        };
+        assert_eq!(
+            cover_subtitle(&doc).as_deref(),
+            Some("形势变化 · 技术地图 · 问题分析 · 能力重塑 · 基础支撑")
+        );
+        let single = ParsedDocument {
+            title: "讲稿".into(),
+            intro: Vec::new(),
+            sections: vec![Section {
+                title: "唯一一章".into(),
+                paragraphs: Vec::new(),
+                subsections: Vec::new(),
+                charts: Vec::new(),
+                images: Vec::new(),
+            }],
+        };
+        assert_eq!(cover_subtitle(&single), None);
+    }
 
     fn cand(kind: SlideKind, score: u8) -> LayoutCandidate {
         LayoutCandidate {
@@ -1938,6 +2081,39 @@ mod tests {
         // 3 feature_grid out of 4 content pages (section_intro excluded)
         assert!((stats.max_kind_share - 0.75).abs() < 1e-6);
         assert_eq!(stats.distribution["feature_grid"], 3);
+    }
+
+    #[test]
+    fn figure_heavy_pages_take_the_numbers_board() {
+        let mut page = content_page(1);
+        page.key_points = vec![
+            "117 架 FPV，筹划 18 个月".to_string(),
+            "乌方称击中 41 架，美方估计 20 架".to_string(),
+            "38 天打击 1.3 万个目标".to_string(),
+        ];
+        let plans = assign_layouts(
+            &[page],
+            &[vec![cand(SlideKind::FeatureGrid, 9)]],
+            AspectRatio::Ratio32x9,
+        );
+        assert_eq!(plans[0].kind, SlideKind::StatBoard);
+        assert!(plans[0].reason.contains("figures"));
+    }
+
+    #[test]
+    fn prose_pages_keep_their_card_layout() {
+        let mut page = content_page(1);
+        page.key_points = vec![
+            "感知靠指标与剧本".to_string(),
+            "行动靠账号群与伪造共识".to_string(),
+            "筹划仍靠人".to_string(),
+        ];
+        let plans = assign_layouts(
+            &[page],
+            &[vec![cand(SlideKind::FeatureGrid, 9)]],
+            AspectRatio::Ratio32x9,
+        );
+        assert_eq!(plans[0].kind, SlideKind::FeatureGrid);
     }
 
     #[test]

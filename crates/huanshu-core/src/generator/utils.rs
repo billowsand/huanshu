@@ -657,6 +657,7 @@ pub fn normalize_blueprint_value(value: &mut Value, expected_kind: &SlideKind) {
         SlideKind::Timeline => normalize_timeline_slide(slide),
         SlideKind::Swot => normalize_swot_slide(slide),
         SlideKind::ChartFocus => normalize_chart_focus_slide(slide),
+        SlideKind::StatBoard => {}
         SlideKind::StepFlow
         | SlideKind::Process
         | SlideKind::Compare

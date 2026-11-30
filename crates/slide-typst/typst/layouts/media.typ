@@ -255,9 +255,9 @@
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
-// `lead: false` — the layout already splits text and images itself; an outer
-// title column would squeeze both halves.
-#let render(ctx, slide) = content-page(ctx, slide, footer: slide.at("footer", default: none), subtitle-gap: 12, lead: false, (width, avail) => {
+// The wide header band leaves the body the whole canvas; the layout splits text
+// and images itself below it.
+#let render(ctx, slide) = content-page(ctx, slide, footer: slide.at("footer", default: none), subtitle-gap: 12, (width, avail) => {
   let th = ctx.theme
   let items = slide.at("media_items", default: ())
   let items = if items == none { () } else { items }
@@ -267,6 +267,10 @@
   let requested = slide.at("media_layout", default: "auto")
   let requested = if has(requested) { str(requested) } else { "auto" }
   let wide = aspect-of(ctx) != "ratio_16x9"
+  // Wide pages give the text column the height of a 16:9 page next to a
+  // portrait screenshot, so a handful of points would sit in the upper half.
+  // Let the column grow (fonts, paddings and gaps together) until it fills.
+  let text-max = if wide { 1.3 } else { 1 }
   let layout = if requested == "auto" {
     if not has-text { "gallery" } else if items.len() >= 5 { "feature" } else { "right" }
   } else { requested }
@@ -284,7 +288,7 @@
   } else if layout == "gallery" {
     media-card(ctx, items, width, body-h, 1, wide, feature: feature, placeholder-text: placeholder-text)
   } else if layout == "top" or layout == "bottom" {
-    let text = fit-height(width, body-h * 0.42, f => text-row(ctx, points, f), slide-index: ctx.index)
+    let text = fit-height(width, body-h * 0.42, f => text-row(ctx, points, f), slide-index: ctx.index, max: text-max)
     let text-h = measure(block(width: width, text)).height
     let media-h = calc.max(body-h - text-h - 16 * px, 120 * px)
     let media = media-card(ctx, items, width, media-h, 1, wide, feature: feature, placeholder-text: placeholder-text)
@@ -294,9 +298,9 @@
     let media-w = width * share
     let text-w = width - media-w - 20 * px
     let text = if text-w > width * 0.48 and points.len() >= 2 {
-      fit-height(text-w, body-h, f => text-columns(ctx, points, f), slide-index: ctx.index, center: true)
+      fit-height(text-w, body-h, f => text-columns(ctx, points, f), slide-index: ctx.index, center: true, max: text-max)
     } else {
-      fit-height(text-w, body-h, f => text-column(ctx, points, f), slide-index: ctx.index, center: true)
+      fit-height(text-w, body-h, f => text-column(ctx, points, f), slide-index: ctx.index, center: true, max: text-max)
     }
     let media = media-card(ctx, items, media-w, body-h, 1, wide, feature: feature, placeholder-text: placeholder-text)
     if layout == "left" {

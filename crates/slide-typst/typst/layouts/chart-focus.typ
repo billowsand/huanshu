@@ -144,5 +144,5 @@
       chart-card(ctx, slide, right-w, avail - 16 * px * f, f),
     )
   }
-  fit-height(width, avail, build, slide-index: ctx.index, center: true)
+  fit-page(ctx, width, avail, build)
 })

@@ -2489,6 +2489,39 @@
         "subtitle": "",
         "title": "图文页"
       }
+    },
+    {
+      "name": "stat_board: fields + aspect_ratio",
+      "result": {
+        "aspect_ratio": "ratio_32x9",
+        "kind": "stat_board",
+        "note": {
+          "n": 4
+        },
+        "section": "07",
+        "stats": "值 5",
+        "subtitle": [
+          3
+        ],
+        "takeaway": "一句话落点",
+        "title": "值 2",
+        "unlisted": "drop me"
+      },
+      "slide": {
+        "aspect_ratio": "ratio_32x9",
+        "kind": "stat_board",
+        "note": {
+          "n": 4
+        },
+        "section": "07",
+        "stats": "值 5",
+        "subtitle": [
+          3
+        ],
+        "takeaway": "一句话落点",
+        "title": "值 2",
+        "unlisted": "drop me"
+      }
     }
   ],
   "get_at_path": [
@@ -7637,6 +7670,129 @@
         "subtitle": "",
         "title": "图文页"
       }
+    },
+    {
+      "kind": "stat_board",
+      "name": "no seed → stat_board",
+      "result": {
+        "footer": "数据据公开报道整理。",
+        "kind": "stat_board",
+        "section": "03",
+        "stats": [
+          {
+            "icon": "i-carbon:currency-dollar",
+            "label": "法国交易员自己做“邻居会投给谁”的民调",
+            "note": "净赚约 7870 万美元",
+            "tone": "amber",
+            "unit": "美元押注",
+            "value": "3000 万"
+          },
+          {
+            "icon": "i-carbon:warning",
+            "label": "空袭前几小时，6 个新账户集中押注打击时间",
+            "note": "可疑交易，未证实内幕",
+            "tone": "red",
+            "unit": "美元获利",
+            "value": "120 万"
+          },
+          {
+            "icon": "i-carbon:chart-line",
+            "label": "超级预测者的最佳方法对情报界内部市场",
+            "note": "139 道题",
+            "tone": "green",
+            "unit": "更准",
+            "value": "34.7%"
+          }
+        ],
+        "subtitle": "价格即概率：把“说话”变成“下注”",
+        "takeaway": "说话不要钱，下注要钱。",
+        "title": "让判断有代价"
+      },
+      "seed": null
+    },
+    {
+      "kind": "stat_board",
+      "name": "full-shared → stat_board",
+      "result": {
+        "aspect_ratio": "ratio_32x9",
+        "footer": "页脚",
+        "kind": "stat_board",
+        "section": "07",
+        "stats": [
+          {
+            "icon": "i-carbon:currency-dollar",
+            "label": "法国交易员自己做“邻居会投给谁”的民调",
+            "note": "净赚约 7870 万美元",
+            "tone": "amber",
+            "unit": "美元押注",
+            "value": "3000 万"
+          },
+          {
+            "icon": "i-carbon:warning",
+            "label": "空袭前几小时，6 个新账户集中押注打击时间",
+            "note": "可疑交易，未证实内幕",
+            "tone": "red",
+            "unit": "美元获利",
+            "value": "120 万"
+          },
+          {
+            "icon": "i-carbon:chart-line",
+            "label": "超级预测者的最佳方法对情报界内部市场",
+            "note": "139 道题",
+            "tone": "green",
+            "unit": "更准",
+            "value": "34.7%"
+          }
+        ],
+        "subtitle": "副标题",
+        "takeaway": "说话不要钱，下注要钱。",
+        "title": "标题"
+      },
+      "seed": {
+        "accent": "强调",
+        "aspect_ratio": "ratio_32x9",
+        "badge": "徽章",
+        "badges": [
+          "a",
+          "b"
+        ],
+        "footer": "页脚",
+        "image": "media:3",
+        "images": [
+          "media:1",
+          "media:2"
+        ],
+        "kind": "feature_grid",
+        "label": "标签",
+        "label_tone": "rose",
+        "note": "备注",
+        "placeholder": "占位说明",
+        "section": "07",
+        "side_width": "38%",
+        "subtitle": "副标题",
+        "title": "标题"
+      }
+    },
+    {
+      "kind": "cover",
+      "name": "stat_board (shared fields) → cover",
+      "result": {
+        "badges": [
+          "2026 Q2",
+          "内部汇报",
+          "30 分钟"
+        ],
+        "kind": "cover",
+        "subtitle": "适合总结结果、结论、价值输出。",
+        "title": "阶段成果"
+      },
+      "seed": {
+        "kind": "stat_board",
+        "note": "每个数字都要能追到出处。",
+        "section": "07",
+        "subtitle": "适合总结结果、结论、价值输出。",
+        "title": "阶段成果"
+      }
     }
   ],
   "kinds": [
@@ -7651,6 +7807,7 @@
     "section_list",
     "focus_example",
     "outcome_grid",
+    "stat_board",
     "center_grid",
     "timeline",
     "step_flow",

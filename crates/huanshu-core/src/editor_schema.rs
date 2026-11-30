@@ -246,10 +246,12 @@ pub fn editor_schema() -> EditorSchema {
                 label: "特性网格".to_string(),
                 icon: "i-carbon:grid".to_string(),
                 desc: "多列卡片展示核心特性".to_string(),
-                fields: ["kind", "section", "title", "subtitle", "note", "cards"]
-                    .iter()
-                    .map(|s| s.to_string())
-                    .collect(),
+                fields: [
+                    "kind", "section", "title", "subtitle", "note", "cards", "takeaway",
+                ]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
                 defaults: json!({
                     "section": json!("03"),
                     "title": json!("核心特性"),
@@ -367,6 +369,7 @@ pub fn editor_schema() -> EditorSchema {
                     "media_items",
                     "placeholder",
                     "footer",
+                    "takeaway",
                 ]
                 .iter()
                 .map(|s| s.to_string())
@@ -403,6 +406,7 @@ pub fn editor_schema() -> EditorSchema {
                     "left_items",
                     "layers",
                     "footer",
+                    "takeaway",
                 ]
                 .iter()
                 .map(|s| s.to_string())
@@ -461,10 +465,17 @@ pub fn editor_schema() -> EditorSchema {
                 label: "列表".to_string(),
                 icon: "i-carbon:task-view".to_string(),
                 desc: "步骤编号 + 内容列表".to_string(),
-                fields: ["kind", "section", "title", "subtitle", "list_items"]
-                    .iter()
-                    .map(|s| s.to_string())
-                    .collect(),
+                fields: [
+                    "kind",
+                    "section",
+                    "title",
+                    "subtitle",
+                    "list_items",
+                    "takeaway",
+                ]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
                 defaults: json!({
                     "section": json!("05"),
                     "title": json!("执行清单"),
@@ -506,6 +517,7 @@ pub fn editor_schema() -> EditorSchema {
                     "example_title",
                     "example_body",
                     "ranking",
+                    "takeaway",
                 ]
                 .iter()
                 .map(|s| s.to_string())
@@ -558,10 +570,12 @@ pub fn editor_schema() -> EditorSchema {
                 label: "成果网格".to_string(),
                 icon: "i-carbon:chart-bar".to_string(),
                 desc: "成果 / 结论的卡片网格".to_string(),
-                fields: ["kind", "section", "title", "subtitle", "note", "cards"]
-                    .iter()
-                    .map(|s| s.to_string())
-                    .collect(),
+                fields: [
+                    "kind", "section", "title", "subtitle", "note", "cards", "takeaway",
+                ]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
                 defaults: json!({
                     "section": json!("07"),
                     "title": json!("阶段成果"),
@@ -590,14 +604,67 @@ pub fn editor_schema() -> EditorSchema {
                 }),
             },
             KindEntry {
+                kind: "stat_board".to_string(),
+                label: "数字看板".to_string(),
+                icon: "i-carbon:number-1".to_string(),
+                desc: "几个突出的大数字撑起一页".to_string(),
+                fields: [
+                    "kind", "section", "title", "subtitle", "stats", "takeaway", "footer",
+                ]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+                defaults: json!({
+                    "section": json!("03"),
+                    "title": json!("让判断有代价"),
+                    "subtitle": json!("价格即概率：把“说话”变成“下注”"),
+                    "takeaway": json!("说话不要钱，下注要钱。"),
+                    "footer": json!("数据据公开报道整理。"),
+                    "stats": json!([
+                        json!({
+                            "value": json!("3000 万"),
+                            "unit": json!("美元押注"),
+                            "label": json!("法国交易员自己做“邻居会投给谁”的民调"),
+                            "note": json!("净赚约 7870 万美元"),
+                            "tone": json!("amber"),
+                            "icon": json!("i-carbon:currency-dollar"),
+                        }),
+                        json!({
+                            "value": json!("120 万"),
+                            "unit": json!("美元获利"),
+                            "label": json!("空袭前几小时，6 个新账户集中押注打击时间"),
+                            "note": json!("可疑交易，未证实内幕"),
+                            "tone": json!("red"),
+                            "icon": json!("i-carbon:warning"),
+                        }),
+                        json!({
+                            "value": json!("34.7%"),
+                            "unit": json!("更准"),
+                            "label": json!("超级预测者的最佳方法对情报界内部市场"),
+                            "note": json!("139 道题"),
+                            "tone": json!("green"),
+                            "icon": json!("i-carbon:chart-line"),
+                        }),
+                    ]),
+                }),
+            },
+            KindEntry {
                 kind: "center_grid".to_string(),
                 label: "中心网格".to_string(),
                 icon: "i-carbon:grid-dots".to_string(),
                 desc: "居中大字 + 下方图标网格".to_string(),
-                fields: ["kind", "badge", "title", "accent", "center_items", "footer"]
-                    .iter()
-                    .map(|s| s.to_string())
-                    .collect(),
+                fields: [
+                    "kind",
+                    "badge",
+                    "title",
+                    "accent",
+                    "center_items",
+                    "footer",
+                    "takeaway",
+                ]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
                 defaults: json!({
                     "badge": json!("核心观点"),
                     "title": json!("战略落地不是单点优化，而是能力系统建设"),
@@ -643,6 +710,7 @@ pub fn editor_schema() -> EditorSchema {
                     "subtitle",
                     "timeline_events",
                     "footer",
+                    "takeaway",
                 ]
                 .iter()
                 .map(|s| s.to_string())
@@ -697,6 +765,7 @@ pub fn editor_schema() -> EditorSchema {
                     "direction",
                     "steps",
                     "footer",
+                    "takeaway",
                 ]
                 .iter()
                 .map(|s| s.to_string())
@@ -742,6 +811,7 @@ pub fn editor_schema() -> EditorSchema {
                 desc: "多阶段流程任务分解".to_string(),
                 fields: [
                     "kind", "section", "title", "summary", "subtitle", "phases", "footer",
+                    "takeaway",
                 ]
                 .iter()
                 .map(|s| s.to_string())
@@ -816,6 +886,7 @@ pub fn editor_schema() -> EditorSchema {
                     "subtitle",
                     "compare_data",
                     "footer",
+                    "takeaway",
                 ]
                 .iter()
                 .map(|s| s.to_string())
@@ -877,10 +948,12 @@ pub fn editor_schema() -> EditorSchema {
                 label: "问题堆叠".to_string(),
                 icon: "i-carbon:warning-alt".to_string(),
                 desc: "纵向堆叠的问题/挑战说明卡片".to_string(),
-                fields: ["kind", "section", "title", "subtitle", "cards", "footer"]
-                    .iter()
-                    .map(|s| s.to_string())
-                    .collect(),
+                fields: [
+                    "kind", "section", "title", "subtitle", "cards", "footer", "takeaway",
+                ]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
                 defaults: json!({
                     "section": json!("12"),
                     "title": json!("为什么这件事难做"),
@@ -929,10 +1002,17 @@ pub fn editor_schema() -> EditorSchema {
                 label: "SWOT".to_string(),
                 icon: "i-carbon:analytics".to_string(),
                 desc: "四象限战略分析矩阵".to_string(),
-                fields: ["kind", "section", "title", "subtitle", "swot_data"]
-                    .iter()
-                    .map(|s| s.to_string())
-                    .collect(),
+                fields: [
+                    "kind",
+                    "section",
+                    "title",
+                    "subtitle",
+                    "swot_data",
+                    "takeaway",
+                ]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
                 defaults: json!({
                     "section": json!("12"),
                     "title": json!("SWOT 分析"),
@@ -994,7 +1074,7 @@ pub fn editor_schema() -> EditorSchema {
                 icon: "i-carbon:chart-line-smooth".to_string(),
                 desc: "要点解读 + 数据图表（数据来自 ```chart 围栏块）".to_string(),
                 fields: [
-                    "kind", "section", "title", "subtitle", "points", "chart", "footer",
+                    "kind", "section", "title", "subtitle", "points", "chart", "footer", "takeaway",
                 ]
                 .iter()
                 .map(|s| s.to_string())
@@ -1050,6 +1130,75 @@ pub fn editor_schema() -> EditorSchema {
         ],
         simple_fields: simple_fields(),
         list_sections: vec![
+            (
+                "stat_board".to_string(),
+                vec![ListSectionDef {
+                    key: "stats".to_string(),
+                    label: "数字块".to_string(),
+                    empty_text: "还没有数字块".to_string(),
+                    new_item: json!({
+                        "value": json!(""),
+                        "unit": json!(""),
+                        "label": json!(""),
+                        "note": json!(""),
+                        "tone": json!("blue"),
+                        "icon": json!("i-carbon:number-1"),
+                    }),
+                    fields: vec![
+                        EditorField {
+                            key: "value".to_string(),
+                            label: "数字".to_string(),
+                            field_type: "text".to_string(),
+                            placeholder: Some("1783".to_string()),
+                            rows: None,
+                            options: None,
+                        },
+                        EditorField {
+                            key: "unit".to_string(),
+                            label: "单位".to_string(),
+                            field_type: "text".to_string(),
+                            placeholder: Some("条评论".to_string()),
+                            rows: None,
+                            options: None,
+                        },
+                        EditorField {
+                            key: "label".to_string(),
+                            label: "说明".to_string(),
+                            field_type: "textarea".to_string(),
+                            placeholder: Some("这个数字衡量什么".to_string()),
+                            rows: Some(2),
+                            options: None,
+                        },
+                        EditorField {
+                            key: "note".to_string(),
+                            label: "出处 / 上下文".to_string(),
+                            field_type: "text".to_string(),
+                            placeholder: Some("2024.11 — 2025.3".to_string()),
+                            rows: None,
+                            options: None,
+                        },
+                        EditorField {
+                            key: "tone".to_string(),
+                            label: "主色调".to_string(),
+                            field_type: "select".to_string(),
+                            placeholder: None,
+                            rows: None,
+                            options: Some(TONE_OPTIONS.iter().map(|s| s.to_string()).collect()),
+                        },
+                        EditorField {
+                            key: "icon".to_string(),
+                            label: "图标".to_string(),
+                            field_type: "text".to_string(),
+                            placeholder: Some("i-carbon:chart-line".to_string()),
+                            rows: None,
+                            options: None,
+                        },
+                    ],
+                    string_lists: vec![],
+                    nested_lists: vec![],
+                    icon_query_keys: None,
+                }],
+            ),
             (
                 "overview".to_string(),
                 vec![ListSectionDef {
@@ -2385,6 +2534,14 @@ pub fn simple_fields() -> Vec<EditorField> {
                 placeholder: None,
                 rows: None,
                 options: Some(TONE_OPTIONS.iter().map(|s| s.to_string()).collect()),
+            },
+            EditorField {
+                key: "takeaway".to_string(),
+                label: "落点".to_string(),
+                field_type: "textarea".to_string(),
+                placeholder: Some("一句话落点，渲染成页面底部的结论带".to_string()),
+                rows: Some(2),
+                options: None,
             },
             EditorField {
                 key: "title".to_string(),

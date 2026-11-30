@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### 新增
+- **数字看板版式 `stat_board`**：一页由 3-6 个数字撑起（左大数字、右说明/出处，块按页面高度拉伸，
+  16:9 两列、32:9 两列、48:9 三列）。`SlideBlueprint.stats` 承载 `value / unit / label / note / tone / icon`，
+  值必须是数字（`normalize` 丢弃名称、编号类伪数字）。生成侧 `is_figure_page` 把「要点多数是数字、无配图、
+  模型选了卡片网格」的页改成数字看板，理由写进布局分配日志。
+- **每页落点 `takeaway`**：`enrich` 为每页写一句话，渲染成页面底部的结论带（左侧 primary 细线），
+  与页脚合成一条底部带；`content-page` 用 `place` 放在定高块里，正文再高也不会把页脚挤到第二页。
+- 内容提示词按字段写宽屏填充：卡片一句正文 + 3-4 条要点 + 结论，`stat_board` 只输出 `stats`；
+  `takeaway` 要求一句话、不重复标题。
+
+### 修复
+- 长标题封面（16:9）第二行只剩两三个字（宽屏封面此前已用 `balanced` 处理）。
+- 5 张卡片 3+2 的末行整张卡片文字被居中（`align(center, row)` 会继承进卡片）。
+- 模型输出 `"tone": null` 时整副牌组编译失败（`tone-of` 现在回落到 neutral）。
+
+### Changed
+- **宽屏内容改为「字段形状」**（`generator/slides.rs` 的 `canvas_rules`）：卡片 `body` 只留一句（≤50 字），
+  另加 3-4 条 `items` 与一句 `conclusion`；section_intro 预览卡两句、media 要点两句。原来「每段 2-3 句」
+  的写法在 32:9 上会生成一列长段落、卡片下半截空着。
+- **封面不再盖模型章**（`planning::assemble_slides` / `make_closing_slide`）：标题带竖线时拆成「眉题徽章 +
+  正题」，副标题改用章节名（最多 5 个）；结尾只留 `Q&A` 徽章。原来封面上是模型名与「由 … 分阶段生成」。
+- **卡片行居中改用 `pad`**（feature_grid / outcome_grid / center_grid）：`align(center, row)` 会把对齐继承进
+  每张卡片，末行整张卡片的标题、正文、条目都被居中。
+- **`tone-of` 容错**（`lib/components.typ`）：卡片 tone 为 `null`（模型偶尔输出）或未知值时回落 neutral，
+  不再让整副牌编译失败。
+- **宽屏封面标题按 `balanced` 折行**；**media 文字栏在宽屏可放大到 1.3 倍**填满高度。
+
+### Changed
+- **宽屏（32:9 / 48:9）版式重做标题带**：`content-page` 不再把标题放进左侧 28%（48:9 为 22%）一栏，
+  而是用横跨整页的标题带（章节号 + 标题在左、副标题当断言右对齐、一条细线），正文拿到整页宽度；
+  同样高度下卡片从两列半变成四列。`media` 也不再传 `lead: false`，与其他版式共用这条标题带。
+- **稀疏页会长大**：新增 `fit-page`，宽屏把 `fit-height` 的拟合上限抬到 `wide-fit-max = 1.5`，
+  卡片、内边距与间距一起放大到填满高度；16:9 的 `max` 仍为 1，几何不变。
+- **宽屏封面改海报式构图**：标题块在左，右侧一条装订线 + 描边页码；16:9 仍是居中版。
+- **`center_grid` 宽屏改标题带 + 整宽磁贴**：≤4 张一行、5 张一行、6 张 3+3、更多 4 列，末行居中；
+  `feature_grid` 宽屏 ≤4 张一行，更多时 32:9 三列、48:9 四列。
+- 新增 `fixtures/wide-stress.json`：长标题、长副标题、五张磁贴的宽屏目检输入。
+
 ### Added
 
 - **文稿配图自动生成图文页（32:9 / 48:9 优先）**：文稿里的 `![说明](media:12)` / `![说明](figure/x.png)`

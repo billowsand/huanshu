@@ -106,7 +106,7 @@
       )
     })
   }
-  fit-height(w, h, build, slide-index: ctx.index, center: true)
+  fit-page(ctx, w, h, build)
 }
 
 #let vertical(ctx, steps, w, h) = {
@@ -158,7 +158,7 @@
         block(below: gap, card),
       )
     }))
-  fit-height(w, h, build, slide-index: ctx.index, center: true)
+  fit-page(ctx, w, h, build)
 }
 
 #let render(ctx, slide) = content-page(ctx, slide, footer: slide.at("footer", default: none), (w, h) => {

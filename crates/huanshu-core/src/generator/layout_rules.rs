@@ -126,6 +126,14 @@ pub static LAYOUT_RULES: &[LayoutRule] = &[
         check: is_matrix,
     },
     LayoutRule {
+        kind: SlideKind::StatBoard,
+        use_when:
+            "the page turns on a few striking figures — counts, shares, amounts, date spans — and the numbers themselves carry the argument",
+        requirement: Some("at least two figures in the page's points"),
+        blocked_aspects: &[],
+        check: has_two_figures,
+    },
+    LayoutRule {
         kind: SlideKind::ChartFocus,
         // Never offered to the LLM: a page with a chart is forced to chart_focus
         // (`planning::forced_kind`), a page without one cannot use it. Not blocked on any
@@ -267,6 +275,32 @@ fn is_problem_content(page: &PagePlan) -> bool {
         })
 }
 
+/// A numbers page needs numbers: two digit groups in the page's points or
+/// objective. Counting digit *groups* keeps "2025 年 6 月" (one date) from
+/// qualifying on its own, while "117 架 / 41 架" does.
+fn has_two_figures(page: &PagePlan) -> bool {
+    let mut groups = 0;
+    let mut in_digits = false;
+    let mut visit = |text: &str| {
+        for ch in text.chars() {
+            if ch.is_ascii_digit() {
+                if !in_digits {
+                    groups += 1;
+                }
+                in_digits = true;
+            } else {
+                in_digits = false;
+            }
+        }
+        in_digits = false;
+    };
+    visit(&page.objective);
+    for point in &page.key_points {
+        visit(point);
+    }
+    groups >= 2
+}
+
 fn is_matrix(page: &PagePlan) -> bool {
     page.content_shape.as_deref() == Some("matrix")
         || page.page_title.to_ascii_lowercase().contains("swot")
@@ -329,6 +363,7 @@ mod tests {
             SlideKind::IssueStack,
             SlideKind::Swot,
             SlideKind::ChartFocus,
+            SlideKind::StatBoard,
         ];
         for kind in &kinds {
             let count = LAYOUT_RULES

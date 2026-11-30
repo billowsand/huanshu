@@ -31,6 +31,7 @@
 #import "layouts/outcome-grid.typ" as outcome-grid
 #import "layouts/center-grid.typ" as center-grid
 #import "layouts/chart-focus.typ" as chart-focus
+#import "layouts/stat-board.typ" as stat-board
 
 #let deck = json("deck.json")
 
@@ -66,6 +67,7 @@
   outcome_grid: outcome-grid.render,
   center_grid: center-grid.render,
   chart_focus: chart-focus.render,
+  stat_board: stat-board.render,
 )
 
 #let canvas = canvas-sizes.at(deck.at("aspect_ratio", default: "ratio_16x9"), default: canvas-sizes.ratio_16x9)

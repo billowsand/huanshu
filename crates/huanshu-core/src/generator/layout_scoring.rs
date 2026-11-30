@@ -61,6 +61,7 @@ static PRIORS: &[(SlideKind, f32)] = &[
     (SlideKind::FeatureGrid, 1.0),
     (SlideKind::SectionList, 0.8),
     (SlideKind::OutcomeGrid, 0.8),
+    (SlideKind::StatBoard, 0.7),
     (SlideKind::CenterGrid, 0.5),
     (SlideKind::FocusExample, 0.5),
     (SlideKind::SplitLayers, 0.3),
@@ -469,7 +470,7 @@ mod tests {
                 "{kind:?} listed twice"
             );
         }
-        assert_eq!(PRIORS.len(), 14);
+        assert_eq!(PRIORS.len(), 15);
         for rule in SCORE_RULES {
             assert!(
                 PRIORS.iter().any(|(kind, _)| kind == &rule.kind),

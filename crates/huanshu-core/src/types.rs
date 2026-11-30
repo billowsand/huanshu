@@ -224,6 +224,7 @@ pub enum SlideKind {
     IssueStack,
     Swot,
     ChartFocus,
+    StatBoard,
 }
 
 impl SlideKind {
@@ -249,6 +250,7 @@ impl SlideKind {
         SlideKind::IssueStack,
         SlideKind::Swot,
         SlideKind::ChartFocus,
+        SlideKind::StatBoard,
     ];
 
     /// The snake_case name this kind serializes to, matching the layout tables'
@@ -274,6 +276,7 @@ impl SlideKind {
             SlideKind::IssueStack => "issue_stack",
             SlideKind::Swot => "swot",
             SlideKind::ChartFocus => "chart_focus",
+            SlideKind::StatBoard => "stat_board",
         }
     }
 }
@@ -360,6 +363,24 @@ where
 
 // The internal union stays convenient for generation. Its public JSON is projected through
 // the layout contract, so unused union fields never leak into stored decks or the editor.
+/// One figure on a `stat_board`: the number itself, its unit and what it means.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+pub struct StatItem {
+    /// The figure exactly as the source writes it ("1783", "6×", "64.4%").
+    pub value: String,
+    #[serde(default)]
+    pub unit: Option<String>,
+    /// What the figure measures (one line).
+    pub label: String,
+    /// Context or source for the figure, shown small under the label.
+    #[serde(default)]
+    pub note: Option<String>,
+    #[serde(default)]
+    pub tone: Option<String>,
+    #[serde(default)]
+    pub icon: Option<String>,
+}
+
 macro_rules! slide_blueprint {
     ($(#[$meta:meta])* pub struct $name:ident { $($(#[$field_meta:meta])* pub $field:ident: $ty:ty,)* }) => {
         $(#[$meta])* pub struct $name { $($(#[$field_meta])* pub $field: $ty,)* }
@@ -425,6 +446,12 @@ pub struct SlideBlueprint {
     pub overview_items: Vec<OverviewItem>,
     #[serde(default)]
     pub cards: Vec<GridCard>,
+    /// `stat_board` 的数字块（值、单位、说明、出处）。
+    #[serde(default)]
+    pub stats: Vec<StatItem>,
+    /// 每页一句落点，渲染成页面底部的结论带。
+    #[serde(default)]
+    pub takeaway: Option<String>,
     #[serde(default)]
     pub panels: Vec<SpotlightPanel>,
     #[serde(default)]
@@ -473,6 +500,7 @@ impl SlideBlueprint {
             .chain(self.left_items.iter().filter_map(|x| x.icon.as_deref()))
             .chain(self.list_items.iter().filter_map(|x| x.icon.as_deref()))
             .chain(self.points.iter().filter_map(|x| x.icon.as_deref()))
+            .chain(self.stats.iter().filter_map(|x| x.icon.as_deref()))
             .chain(self.center_items.iter().filter_map(|x| x.icon.as_deref()))
             .chain(self.steps.iter().filter_map(|x| x.icon.as_deref()))
             .chain(self.phases.iter().filter_map(|x| x.icon.as_deref()))

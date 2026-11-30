@@ -143,16 +143,15 @@
   let cards = slide.at("cards", default: ())
   let aspect = aspect-of(ctx)
   let wide = aspect != "ratio_16x9"
-  // Wide pages: 4 cards become 2×2 (a 3+1 row leaves a hole), 5-6 use 3 columns
-  // (48:9: 4). 16:9 keeps the original single row / 4-column cap.
+  // Wide pages put up to four cards on one row (the canvas is 2×/3× wide but
+  // only as tall as 16:9); more cards wrap to 4 columns on 48:9 and 3 on 32:9,
+  // where four columns of cards would be too narrow for their copy.
   let cols = if not wide {
     calc.max(1, calc.min(4, cards.len()))
-  } else if aspect == "ratio_48x9" {
-    if cards.len() <= 4 { calc.max(cards.len(), 1) } else { 4 }
-  } else if cards.len() <= 3 {
+  } else if cards.len() <= 4 {
     calc.max(cards.len(), 1)
-  } else if cards.len() == 4 {
-    2
+  } else if aspect == "ratio_48x9" {
+    4
   } else {
     3
   }
@@ -170,7 +169,11 @@
       let row = card-row(ctx, chunk, chunk.len(), col-w, d, f)
       // A short last row (5 cards = 3+2) is centred on wide pages; the screen
       // layout left-aligns it, which looks like a hole next to two rows.
-      if wide and chunk.len() < cols { align(center, row) } else { row }
+      // `align(center, …)` would carry the alignment into every text run inside
+      // the cards (Typst alignment is inherited), so pad the row into place.
+      if wide and chunk.len() < cols {
+        pad(left: (w - (col-w * chunk.len() + gap * (chunk.len() - 1))) / 2, row)
+      } else { row }
     }))
     if has(note) {
       v(1 * rem * f)
@@ -178,5 +181,5 @@
     }
   }
 
-  fit-height(w, h, build, slide-index: ctx.index, center: true)
+  fit-page(ctx, w, h, build)
 })

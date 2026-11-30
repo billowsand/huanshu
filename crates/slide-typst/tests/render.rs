@@ -267,12 +267,16 @@ fn sentinel_chars_in_model_text_are_never_evaluated() {
 
 /// Wide pages move the header into a left column (the "two 16:9 panes" look):
 /// the title sits beside the cards instead of above them. 16:9 keeps the
-/// stacked header, so this also guards that the split is wide-only.
+/// Ultra-wide pages keep the header band on top of the body and give the body
+/// the whole canvas width; the subtitle is the claim at the right end of that
+/// band. 16:9 keeps its stacked header, so this also guards that the band is
+/// wide-only.
 #[test]
-fn wide_pages_put_the_header_beside_the_body() {
+fn wide_pages_put_the_header_above_the_body() {
     let slides = vec![json!({
         "kind": "feature_grid",
         "title": "左侧标题锚点",
+        "subtitle": "右侧断言锚点",
         "cards": [{ "title": "卡片锚点", "body": "一句说明" }]
     })];
     let compile = |aspect: &str| {
@@ -308,11 +312,24 @@ fn wide_pages_put_the_header_beside_the_body() {
     );
 
     let wide = compile("ratio_32x9");
-    let (title_x, _) = at(&wide, "左侧标题锚点");
-    let (card_x, _) = at(&wide, "卡片锚点");
+    let (title_x, title_y) = at(&wide, "左侧标题锚点");
+    let (card_x, card_y) = at(&wide, "卡片锚点");
     assert!(
-        card_x > title_x + 150.0,
-        "32:9 puts the cards to the right of the title column: {title_x} / {card_x}"
+        card_y > title_y + 30.0,
+        "32:9 keeps the body below the header band: {title_y} / {card_y}"
+    );
+    assert!(
+        (card_x - title_x).abs() < 60.0,
+        "32:9 gives the body the full width, so it starts at the title's edge: {title_x} / {card_x}"
+    );
+    let (claim_x, claim_y) = at(&wide, "右侧断言锚点");
+    assert!(
+        claim_x > title_x + 300.0,
+        "32:9 moves the subtitle to the right end of the band: {title_x} / {claim_x}"
+    );
+    assert!(
+        (claim_y - title_y).abs() < 80.0,
+        "32:9 keeps the subtitle on the title's band: {title_y} / {claim_y}"
     );
 }
 

@@ -745,5 +745,47 @@
       "layout-regression",
       "visual-check"
     ]
+  },
+  {
+    "kind": "stat_board",
+    "section": "03",
+    "title": "让判断有代价",
+    "subtitle": "价格即概率：把“说话”变成“下注”",
+    "takeaway": "说话不要钱，下注要钱。",
+    "footer": "数据据公开报道整理；市场读数只表示概率，不表示事实。",
+    "stats": [
+      {
+        "value": "3000 万",
+        "unit": "美元押注",
+        "label": "法国交易员自己做“邻居会投给谁”的民调",
+        "note": "净赚约 7870 万美元",
+        "tone": "amber",
+        "icon": "i-carbon:currency-dollar"
+      },
+      {
+        "value": "120 万",
+        "unit": "美元获利",
+        "label": "空袭前几小时，6 个新账户集中押注打击时间",
+        "note": "可疑交易，未证实内幕",
+        "tone": "red",
+        "icon": "i-carbon:warning"
+      },
+      {
+        "value": "34.7%",
+        "unit": "更准",
+        "label": "超级预测者的最佳方法对情报界内部市场",
+        "note": "139 道题",
+        "tone": "green",
+        "icon": "i-carbon:chart-line"
+      },
+      {
+        "value": "2003",
+        "unit": "DARPA 叫停",
+        "label": "“政策分析市场”被批成“恐怖主义期货”",
+        "note": "后改为预测竞赛",
+        "tone": "blue",
+        "icon": "i-carbon:close-outline"
+      }
+    ]
   }
 ]

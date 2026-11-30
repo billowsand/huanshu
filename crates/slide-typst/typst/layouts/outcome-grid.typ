@@ -128,8 +128,12 @@
       ..chunks.map(chunk => {
         let row = layout-cards(ctx, chunk, d, col-w, f)
         // A short last row (5 cards = 3+2) is centred on the same tracks,
-        // like feature_grid, instead of stretching into wider cards.
-        if chunk.len() < cols { align(center, row) } else { row }
+        // like feature_grid, instead of stretching into wider cards. Pad rather
+        // than `align(center, …)`: alignment is inherited, and centring the row
+        // would centre every text run inside its cards.
+        if chunk.len() < cols {
+          pad(left: (width - (col-w * chunk.len() + gap * (chunk.len() - 1))) / 2, row)
+        } else { row }
       }),
     )
     if has(note) {
@@ -137,5 +141,5 @@
       note-bar(ctx, "i-carbon:collaborate", note, f: f)
     }
   }
-  fit-height(width, avail, build, slide-index: ctx.index, center: true)
+  fit-page(ctx, width, avail, build)
 })

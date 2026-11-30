@@ -299,10 +299,11 @@
 // Fits `build` into `width × height`. If nothing fits, renders at `fit-min`,
 // clips like the browser's `overflow: hidden`, and emits an overflow marker.
 // `center: true` vertically centers the fitted content as well, using the height
-// the search already measured at the chosen factor.
-#let fit-height(width, height, build, slide-index: none, center: false) = {
+// the search already measured at the chosen factor. `max` above 1 lets a sparse
+// page grow: wide canvases use it to fill their extra width (see `fit-page`).
+#let fit-height(width, height, build, slide-index: none, center: false, max: 1) = {
   let probe-at(f) = measure(block(width: width, build(f))).height
-  let f = fit-scale(probe-at, height)
+  let f = fit-scale(probe-at, height, max: max)
   if f != none {
     // `probe-at(f)` was measured by the search (the same memoized measurement), so
     // centering costs no extra layout.

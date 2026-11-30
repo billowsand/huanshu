@@ -168,7 +168,8 @@
         "title",
         "subtitle",
         "note",
-        "cards"
+        "cards",
+        "takeaway"
       ],
       "icon": "i-carbon:grid",
       "kind": "feature_grid",
@@ -264,7 +265,8 @@
         "media_layout",
         "media_items",
         "placeholder",
-        "footer"
+        "footer",
+        "takeaway"
       ],
       "icon": "i-carbon:image",
       "kind": "media",
@@ -328,7 +330,8 @@
         "subtitle",
         "left_items",
         "layers",
-        "footer"
+        "footer",
+        "takeaway"
       ],
       "icon": "i-carbon:split-screen",
       "kind": "split_layers",
@@ -366,7 +369,8 @@
         "section",
         "title",
         "subtitle",
-        "list_items"
+        "list_items",
+        "takeaway"
       ],
       "icon": "i-carbon:task-view",
       "kind": "section_list",
@@ -425,7 +429,8 @@
         "points",
         "example_title",
         "example_body",
-        "ranking"
+        "ranking",
+        "takeaway"
       ],
       "icon": "i-carbon:zoom-in",
       "kind": "focus_example",
@@ -465,11 +470,60 @@
         "title",
         "subtitle",
         "note",
-        "cards"
+        "cards",
+        "takeaway"
       ],
       "icon": "i-carbon:chart-bar",
       "kind": "outcome_grid",
       "label": "成果网格"
+    },
+    {
+      "defaults": {
+        "footer": "数据据公开报道整理。",
+        "section": "03",
+        "stats": [
+          {
+            "icon": "i-carbon:currency-dollar",
+            "label": "法国交易员自己做“邻居会投给谁”的民调",
+            "note": "净赚约 7870 万美元",
+            "tone": "amber",
+            "unit": "美元押注",
+            "value": "3000 万"
+          },
+          {
+            "icon": "i-carbon:warning",
+            "label": "空袭前几小时，6 个新账户集中押注打击时间",
+            "note": "可疑交易，未证实内幕",
+            "tone": "red",
+            "unit": "美元获利",
+            "value": "120 万"
+          },
+          {
+            "icon": "i-carbon:chart-line",
+            "label": "超级预测者的最佳方法对情报界内部市场",
+            "note": "139 道题",
+            "tone": "green",
+            "unit": "更准",
+            "value": "34.7%"
+          }
+        ],
+        "subtitle": "价格即概率：把“说话”变成“下注”",
+        "takeaway": "说话不要钱，下注要钱。",
+        "title": "让判断有代价"
+      },
+      "desc": "几个突出的大数字撑起一页",
+      "fields": [
+        "kind",
+        "section",
+        "title",
+        "subtitle",
+        "stats",
+        "takeaway",
+        "footer"
+      ],
+      "icon": "i-carbon:number-1",
+      "kind": "stat_board",
+      "label": "数字看板"
     },
     {
       "defaults": {
@@ -511,7 +565,8 @@
         "title",
         "accent",
         "center_items",
-        "footer"
+        "footer",
+        "takeaway"
       ],
       "icon": "i-carbon:grid-dots",
       "kind": "center_grid",
@@ -561,7 +616,8 @@
         "title",
         "subtitle",
         "timeline_events",
-        "footer"
+        "footer",
+        "takeaway"
       ],
       "icon": "i-carbon:time",
       "kind": "timeline",
@@ -609,7 +665,8 @@
         "subtitle",
         "direction",
         "steps",
-        "footer"
+        "footer",
+        "takeaway"
       ],
       "icon": "i-carbon:flow",
       "kind": "step_flow",
@@ -681,7 +738,8 @@
         "summary",
         "subtitle",
         "phases",
-        "footer"
+        "footer",
+        "takeaway"
       ],
       "icon": "i-carbon:process",
       "kind": "process",
@@ -746,7 +804,8 @@
         "title",
         "subtitle",
         "compare_data",
-        "footer"
+        "footer",
+        "takeaway"
       ],
       "icon": "i-carbon:compare",
       "kind": "compare",
@@ -802,7 +861,8 @@
         "title",
         "subtitle",
         "cards",
-        "footer"
+        "footer",
+        "takeaway"
       ],
       "icon": "i-carbon:warning-alt",
       "kind": "issue_stack",
@@ -869,7 +929,8 @@
         "section",
         "title",
         "subtitle",
-        "swot_data"
+        "swot_data",
+        "takeaway"
       ],
       "icon": "i-carbon:analytics",
       "kind": "swot",
@@ -931,7 +992,8 @@
         "subtitle",
         "points",
         "chart",
-        "footer"
+        "footer",
+        "takeaway"
       ],
       "icon": "i-carbon:chart-line-smooth",
       "kind": "chart_focus",
@@ -1726,6 +1788,65 @@
         ]
       }
     ],
+    "stat_board": [
+      {
+        "emptyText": "还没有数字块",
+        "fields": [
+          {
+            "key": "value",
+            "label": "数字",
+            "placeholder": "1783",
+            "type": "text"
+          },
+          {
+            "key": "unit",
+            "label": "单位",
+            "placeholder": "条评论",
+            "type": "text"
+          },
+          {
+            "key": "label",
+            "label": "说明",
+            "placeholder": "这个数字衡量什么",
+            "rows": 2,
+            "type": "textarea"
+          },
+          {
+            "key": "note",
+            "label": "出处 / 上下文",
+            "placeholder": "2024.11 — 2025.3",
+            "type": "text"
+          },
+          {
+            "key": "tone",
+            "label": "主色调",
+            "options": [
+              "amber",
+              "blue",
+              "green",
+              "red"
+            ],
+            "type": "select"
+          },
+          {
+            "key": "icon",
+            "label": "图标",
+            "placeholder": "i-carbon:chart-line",
+            "type": "text"
+          }
+        ],
+        "key": "stats",
+        "label": "数字块",
+        "new_item": {
+          "icon": "i-carbon:number-1",
+          "label": "",
+          "note": "",
+          "tone": "blue",
+          "unit": "",
+          "value": ""
+        }
+      }
+    ],
     "step_flow": [
       {
         "emptyText": "还没有流程步骤",
@@ -2110,6 +2231,13 @@
         "red"
       ],
       "type": "select"
+    },
+    {
+      "key": "takeaway",
+      "label": "落点",
+      "placeholder": "一句话落点，渲染成页面底部的结论带",
+      "rows": 2,
+      "type": "textarea"
     },
     {
       "key": "title",
