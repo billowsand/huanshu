@@ -395,6 +395,40 @@ pub fn import_project(
     db::update_project_blueprints(&*db, project_id, &blueprints_json_str)
         .map_err(|e| e.to_string())?;
 
+    // 恢复项目比例：导出把 `Project.aspect_ratio` 写进了 `content/project.json`，导入不能丢。
+    // 老包没有这个字段时从牌组第一张推断。项目列与第一步附加信息（读回时 meta 优先于列）
+    // 都要写，否则界面按 16:9 兜底，下一次自动保存（改名、改文稿……）会把错误比例固化进库。
+    let aspect = serde_json::from_value::<crate::types::AspectRatio>(
+        project_json["aspect_ratio"].clone(),
+    )
+    .ok()
+    .or_else(|| {
+        serde_json::from_str::<Vec<serde_json::Value>>(&blueprints_json_str)
+            .ok()
+            .and_then(|slides| slides.into_iter().next())
+            .and_then(|first| {
+                serde_json::from_value::<crate::types::AspectRatio>(
+                    first.get("aspect_ratio")?.clone(),
+                )
+                .ok()
+            })
+    });
+    if let Some(aspect) = aspect {
+        db::update_project_aspect_ratio(&*db, project_id, aspect).map_err(|e| e.to_string())?;
+        let meta = crate::services::projects::Step1ProjectMeta {
+            md_filename: String::new(),
+            granularity: "auto".to_string(),
+            aspect_ratio: aspect.as_str().to_string(),
+        };
+        let raw = serde_json::to_string(&meta).map_err(|e| e.to_string())?;
+        db::set_app_setting(
+            &*db,
+            &crate::services::projects::step1_meta_key(project_id),
+            &raw,
+        )
+        .map_err(|e| e.to_string())?;
+    }
+
     Ok(project_id)
 }
 
@@ -405,6 +439,89 @@ pub fn is_encrypted_file(data: &[u8]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 临时目录 + `db::open`（建好 schema）+ 最小状态；`media_dir` 指向临时目录
+    /// （导入会往它下面建项目素材目录），不碰真实数据目录。
+    fn test_state() -> SharedState {
+        let dir =
+            std::env::temp_dir().join(format!("huanshu-storage-test-{}", uuid::Uuid::new_v4()));
+        let conn = db::open(&dir).expect("open test database");
+        std::fs::remove_dir_all(&dir).ok();
+        let media = std::env::temp_dir().join(format!(
+            "huanshu-storage-media-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let state: SharedState = std::sync::Mutex::new(crate::state::AppState::for_tests(conn));
+        state.lock().unwrap().app_settings.media_dir = media.to_string_lossy().to_string();
+        state
+    }
+
+    /// 两页小牌组，第一张的 `aspect_ratio` 可选。
+    fn deck(aspect: Option<&str>) -> String {
+        let mut first = serde_json::json!({ "kind": "cover", "title": "封面" });
+        if let Some(aspect) = aspect {
+            first["aspect_ratio"] = serde_json::json!(aspect);
+        }
+        serde_json::json!([first, { "kind": "closing", "title": "结束" }]).to_string()
+    }
+
+    /// 导出的 `content/project.json` 带着 `Project.aspect_ratio`，导入必须把它恢复回来
+    /// （项目列 + 第一步附加信息都要）：丢了它界面就按 16:9 兜底，下一次自动保存
+    /// （改名、改文稿……）会把错误比例固化进库。
+    #[test]
+    fn importing_a_package_restores_the_project_aspect_ratio() {
+        let state = test_state();
+        let id = {
+            let st = state.lock().unwrap();
+            let conn = st.db.lock().unwrap();
+            let id = db::create_project(&conn, "宽屏汇报", "# 文稿").expect("create project");
+            db::update_project_blueprints(&conn, id, &deck(Some("ratio_32x9"))).expect("store deck");
+            db::update_project_aspect_ratio(&conn, id, crate::types::AspectRatio::Ratio32x9)
+                .expect("store aspect");
+            id
+        };
+        let zip = export_project(&state, id, None, None).expect("export");
+        let imported = import_project(&state, zip, None).expect("import");
+        assert_ne!(imported, id);
+
+        let st = state.lock().unwrap();
+        let conn = st.db.lock().unwrap();
+        let project = db::get_project(&conn, imported).expect("read imported project");
+        assert_eq!(
+            project.aspect_ratio,
+            Some(crate::types::AspectRatio::Ratio32x9),
+            "项目比例列必须恢复"
+        );
+        let raw = db::get_app_setting(
+            &conn,
+            &crate::services::projects::step1_meta_key(imported),
+        )
+        .expect("read meta")
+        .expect("第一步附加信息也补上了");
+        let meta: crate::services::projects::Step1ProjectMeta =
+            serde_json::from_str(&raw).expect("meta json");
+        assert_eq!(meta.aspect_ratio, "ratio_32x9");
+    }
+
+    /// 老包的 project.json 没有 `aspect_ratio` 时，从牌组第一张推断。
+    #[test]
+    fn importing_an_old_package_infers_the_ratio_from_the_deck() {
+        let state = test_state();
+        let id = {
+            let st = state.lock().unwrap();
+            let conn = st.db.lock().unwrap();
+            let id = db::create_project(&conn, "老包", "# 文稿").expect("create project");
+            db::update_project_blueprints(&conn, id, &deck(Some("ratio_48x9"))).expect("store deck");
+            id
+        };
+        let zip = export_project(&state, id, None, None).expect("export");
+        let imported = import_project(&state, zip, None).expect("import");
+
+        let st = state.lock().unwrap();
+        let conn = st.db.lock().unwrap();
+        let project = db::get_project(&conn, imported).expect("read imported project");
+        assert_eq!(project.aspect_ratio, Some(crate::types::AspectRatio::Ratio48x9));
+    }
 
     #[test]
     fn media_references_follow_the_renumbered_ids() {

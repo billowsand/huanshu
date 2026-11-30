@@ -582,8 +582,15 @@ fn plan_page_retry(
             "该页有手动插入的素材，重试会丢失；请先在第三步移除素材，或整副重新生成".to_string(),
         );
     }
-    let ratio = deck[page_index + 2]
+    // 页自身的比例优先（保持牌组内一致），缺字段时用运行所属项目的比例，
+    // 都没有才落到 16:9——直接落 16:9 会让 32:9 / 48:9 牌组里缺字段的页重试后被写死 16:9。
+    let project_ratio = run
+        .project_id
+        .and_then(|pid| db::get_project(conn, pid).ok())
+        .and_then(|p| p.aspect_ratio);
+    let ratio = current
         .aspect_ratio
+        .or(project_ratio)
         .unwrap_or(crate::types::AspectRatio::Ratio16x9);
     if let Some(kind) = layout_kind {
         if let Some(reason) = crate::generator::layout_rules::ineligibility(&kind, &page, ratio) {
@@ -805,20 +812,36 @@ pub fn get_retry_layouts(
     let page = pages.get(page_index).ok_or("页面索引无效")?;
     let layout = layouts.get(page_index).ok_or("缺少该页布局")?;
     // The run recorded the ratio it ran with; fall back to the deck it assembled in its own
-    // project (a run whose project row is gone has neither and reads as 16:9).
-    let ratio = logs
-        .iter()
-        .find_map(|log| serde_json::from_value(log.detail["aspect_ratio"].clone()).ok())
-        .or_else(|| {
-            run_deck(&conn, &run)
-                .ok()
-                .and_then(|deck| deck.get(page_index + 2).and_then(|bp| bp.aspect_ratio))
-        })
-        .unwrap_or(crate::types::AspectRatio::Ratio16x9);
+    // project, then that project's setting (a run whose project row is gone has neither and
+    // reads as 16:9).
+    let ratio = retry_layout_ratio(&logs, &conn, &run, page_index);
     Ok(RetryLayoutOptions {
         current_kind: layout.kind.clone(),
         kinds: crate::generator::planning::eligible_fallback_kinds(page, ratio),
     })
+}
+
+/// The ratio a layout retry should use: the run's logged ratio first, then the deck page it
+/// assembled in its own project, then that project's setting, then 16:9.
+fn retry_layout_ratio(
+    logs: &[GenerationLogEntry],
+    conn: &Connection,
+    run: &GenerationRun,
+    page_index: usize,
+) -> crate::types::AspectRatio {
+    logs.iter()
+        .find_map(|log| serde_json::from_value(log.detail["aspect_ratio"].clone()).ok())
+        .or_else(|| {
+            run_deck(conn, run)
+                .ok()
+                .and_then(|deck| deck.get(page_index + 2).and_then(|bp| bp.aspect_ratio))
+        })
+        .or_else(|| {
+            run.project_id
+                .and_then(|pid| db::get_project(conn, pid).ok())
+                .and_then(|p| p.aspect_ratio)
+        })
+        .unwrap_or(crate::types::AspectRatio::Ratio16x9)
 }
 
 /// Per-page stage callback that forwards progress to the interface as `gen:page_status`.
@@ -1909,3 +1932,73 @@ mod tests {
         assert!(err.contains("不属于任何项目"), "{err}");
     }
 }
+
+    /// 重试的比例：页自身优先，缺 `aspect_ratio` 字段时用运行所属项目的比例，
+    /// 都没有才 16:9——不能一律 16:9，否则宽屏牌组里缺字段的页重试后被写死 16:9。
+    #[test]
+    fn a_page_retry_ratio_follows_the_page_then_the_project() {
+        let state = test_state();
+        let a = project(&state, "甲", &five_slide_deck("甲的封面"));
+        {
+            let st = state.lock().unwrap();
+            let conn = st.db.lock().unwrap();
+            db::update_project_aspect_ratio(&conn, a, crate::types::AspectRatio::Ratio32x9)
+                .unwrap();
+        }
+        let run_id = seed_run(&state, Some(a), true);
+        let st = state.lock().unwrap();
+        let conn = st.db.lock().unwrap();
+        let run = db::get_generation_run(&conn, run_id).unwrap();
+        // 第 1 页自带 ratio_16x9：页自身优先于项目。
+        assert_eq!(
+            plan_page_retry(&conn, &run, 0, None).unwrap().ratio,
+            crate::types::AspectRatio::Ratio16x9
+        );
+        // 第 2 页没有该字段：回落项目的 32:9，而不是 16:9。
+        assert_eq!(
+            plan_page_retry(&conn, &run, 1, None).unwrap().ratio,
+            crate::types::AspectRatio::Ratio32x9
+        );
+    }
+
+    /// 「选择重试布局」的比例链：运行日志 → 牌组该页 → 项目比例 → 16:9。
+    #[test]
+    fn the_retry_layout_ratio_falls_back_log_deck_project() {
+        let state = test_state();
+        let a = project(&state, "甲", &five_slide_deck("甲的封面"));
+        // 乙的项目列没有比例，用来走最后一档 16:9。
+        let b = project(&state, "乙", &five_slide_deck("乙的封面"));
+        {
+            let st = state.lock().unwrap();
+            let conn = st.db.lock().unwrap();
+            db::update_project_aspect_ratio(&conn, a, crate::types::AspectRatio::Ratio32x9)
+                .unwrap();
+        }
+        let run_id = seed_run(&state, Some(a), true);
+        let run_b_id = seed_run(&state, Some(b), true);
+        let st = state.lock().unwrap();
+        let conn = st.db.lock().unwrap();
+        let run = db::get_generation_run(&conn, run_id).unwrap();
+        // 运行日志里的比例最优先（`seed_run` 的布局日志带 ratio_16x9）。
+        let logs = db::get_generation_logs(&conn, run_id).unwrap();
+        assert_eq!(
+            retry_layout_ratio(&logs, &conn, &run, 1),
+            crate::types::AspectRatio::Ratio16x9
+        );
+        // 没有日志时读牌组该页（第 1 页自带 ratio_16x9，页自身优先于项目）。
+        assert_eq!(
+            retry_layout_ratio(&[], &conn, &run, 0),
+            crate::types::AspectRatio::Ratio16x9
+        );
+        // 页缺字段时回落项目比例。
+        assert_eq!(
+            retry_layout_ratio(&[], &conn, &run, 1),
+            crate::types::AspectRatio::Ratio32x9
+        );
+        // 项目也没有比例的运行才是 16:9。
+        let run_b = db::get_generation_run(&conn, run_b_id).unwrap();
+        assert_eq!(
+            retry_layout_ratio(&[], &conn, &run_b, 1),
+            crate::types::AspectRatio::Ratio16x9
+        );
+    }

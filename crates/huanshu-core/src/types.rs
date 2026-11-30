@@ -32,6 +32,15 @@ impl AspectRatio {
         }
     }
 
+    /// 存储字符串（`Step1ProjectMeta.aspect_ratio` 等处用，与 serde 的外部名一致）。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AspectRatio::Ratio16x9 => "ratio_16x9",
+            AspectRatio::Ratio32x9 => "ratio_32x9",
+            AspectRatio::Ratio48x9 => "ratio_48x9",
+        }
+    }
+
     pub fn cols_for_grid(self, base_cols: u32) -> u32 {
         match self {
             AspectRatio::Ratio16x9 => base_cols,
@@ -39,15 +48,6 @@ impl AspectRatio {
             AspectRatio::Ratio48x9 => base_cols * 3,
         }
     }
-}
-
-/// 本平台的默认字体（Windows 微软雅黑、macOS 苹方），见 `slide_typst::DEFAULT_FONT`。
-fn default_font() -> String {
-    slide_typst::DEFAULT_FONT.to_string()
-}
-
-fn default_math_font() -> String {
-    slide_typst::DEFAULT_MATH_FONT.to_string()
 
     /// How many 16:9-sized blocks fit horizontally: 1 / 2 / 3.
     ///
@@ -73,6 +73,15 @@ fn default_math_font() -> String {
     pub fn sequence_limit(self, base: usize) -> usize {
         base + 2 * (self.wide_factor() - 1)
     }
+}
+
+/// 本平台的默认字体（Windows 微软雅黑、macOS 苹方），见 `slide_typst::DEFAULT_FONT`。
+fn default_font() -> String {
+    slide_typst::DEFAULT_FONT.to_string()
+}
+
+fn default_math_font() -> String {
+    slide_typst::DEFAULT_MATH_FONT.to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -202,6 +211,7 @@ pub enum SlideKind {
     SectionIntro,
     FeatureGrid,
     Spotlight,
+    Media,
     SplitLayers,
     SectionList,
     FocusExample,
@@ -211,7 +221,6 @@ pub enum SlideKind {
     StepFlow,
     Process,
     Compare,
-    Media,
     IssueStack,
     Swot,
     ChartFocus,
@@ -227,6 +236,7 @@ impl SlideKind {
         SlideKind::SectionIntro,
         SlideKind::FeatureGrid,
         SlideKind::Spotlight,
+        SlideKind::Media,
         SlideKind::SplitLayers,
         SlideKind::SectionList,
         SlideKind::FocusExample,
@@ -236,7 +246,6 @@ impl SlideKind {
         SlideKind::StepFlow,
         SlideKind::Process,
         SlideKind::Compare,
-        SlideKind::Media,
         SlideKind::IssueStack,
         SlideKind::Swot,
         SlideKind::ChartFocus,
@@ -252,6 +261,7 @@ impl SlideKind {
             SlideKind::SectionIntro => "section_intro",
             SlideKind::FeatureGrid => "feature_grid",
             SlideKind::Spotlight => "spotlight",
+            SlideKind::Media => "media",
             SlideKind::SplitLayers => "split_layers",
             SlideKind::SectionList => "section_list",
             SlideKind::FocusExample => "focus_example",
@@ -261,7 +271,6 @@ impl SlideKind {
             SlideKind::StepFlow => "step_flow",
             SlideKind::Process => "process",
             SlideKind::Compare => "compare",
-            SlideKind::Media => "media",
             SlideKind::IssueStack => "issue_stack",
             SlideKind::Swot => "swot",
             SlideKind::ChartFocus => "chart_focus",
@@ -400,6 +409,12 @@ pub struct SlideBlueprint {
     pub image: Option<String>,
     #[serde(default)]
     pub images: Vec<String>,
+    /// `media` 版式的图片排布：auto / right / left / top / bottom / gallery / feature。
+    #[serde(default)]
+    pub media_layout: Option<String>,
+    /// `media` 版式的图片与图注，按展示顺序排列。
+    #[serde(default)]
+    pub media_items: Vec<MediaItem>,
     #[serde(default)]
     pub placeholder: Option<String>,
     #[serde(default)]
@@ -409,12 +424,6 @@ pub struct SlideBlueprint {
     #[serde(default)]
     pub overview_items: Vec<OverviewItem>,
     #[serde(default)]
-    /// `media` 版式的图片排布：auto / right / left / top / bottom / gallery / feature。
-    #[serde(default)]
-    pub media_layout: Option<String>,
-    /// `media` 版式的图片与图注，按展示顺序排列。
-    #[serde(default)]
-    pub media_items: Vec<MediaItem>,
     pub cards: Vec<GridCard>,
     #[serde(default)]
     pub panels: Vec<SpotlightPanel>,
@@ -491,6 +500,7 @@ impl SlideBlueprint {
             .iter()
             .map(String::as_str)
             .chain(self.images.iter().map(String::as_str))
+            .chain(self.media_items.iter().map(|item| item.reference.as_str()))
     }
 }
 
@@ -500,7 +510,6 @@ pub struct OverviewItem {
     pub title: String,
     pub desc: String,
 }
-            .chain(self.media_items.iter().map(|item| item.reference.as_str()))
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GridCard {
@@ -544,15 +553,6 @@ pub struct SpotlightPanel {
     pub highlight: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ListItem {
-    #[serde(default)]
-    pub step: Option<String>,
-    #[serde(default)]
-    pub icon: Option<String>,
-    pub title: String,
-    pub body: String,
-}
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 pub struct MediaItem {
     /// `media:<id>`、`figure/x.png`、`/figure/x.png` 或 `x.png`，与校验集合同一套写法。
@@ -562,6 +562,15 @@ pub struct MediaItem {
     pub caption: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ListItem {
+    #[serde(default)]
+    pub step: Option<String>,
+    #[serde(default)]
+    pub icon: Option<String>,
+    pub title: String,
+    pub body: String,
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LayerItem {
@@ -746,15 +755,6 @@ pub struct PagePlan {
     /// 有图表的页才有资格选 chart_focus 布局。
     #[serde(default)]
     pub chart: Option<ChartSpec>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LayoutPlan {
-    #[serde(deserialize_with = "de_string")]
-    pub page_id: String,
-    pub kind: SlideKind,
-    #[serde(deserialize_with = "de_string")]
-    pub title: String,
     /// 本页引用的配图（来自 markdown `![说明](media:12)` / `figure/x.png`，按出现位置归属到
     /// 小节）。有图的页强制 `media` 版式——否则版式可能换掉、图片静默丢失。
     /// 尺寸在生成服务里按素材库补齐，供 `media_placement::choose_layout` 决定构图。
@@ -788,6 +788,15 @@ impl PageImage {
     pub fn pixel_width(&self) -> u32 {
         self.width.unwrap_or(1280)
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LayoutPlan {
+    #[serde(deserialize_with = "de_string")]
+    pub page_id: String,
+    pub kind: SlideKind,
+    #[serde(deserialize_with = "de_string")]
+    pub title: String,
     #[serde(default)]
     pub subtitle: Option<String>,
     #[serde(default)]

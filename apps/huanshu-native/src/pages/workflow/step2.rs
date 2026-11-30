@@ -38,10 +38,10 @@ use huanshu_core::generation_progress::{
 };
 use huanshu_core::preview::PreviewOptions;
 use huanshu_core::services::generation;
-use huanshu_core::types::{AspectRatio, SlideKind};
+use huanshu_core::types::SlideKind;
 use serde_json::Value;
 
-use super::{parse_aspect, ProjectModel, WorkflowPage};
+use super::{ProjectModel, WorkflowPage};
 use crate::generation::GenerationStore;
 use crate::icons::carbon;
 use crate::router::Step;
@@ -266,14 +266,9 @@ impl Render for Step2 {
         // 原版 `summarizeProgress` 的 running 参数：`running || retryingPages.size > 0`。
         let summary_running = running || !retrying.is_empty();
 
-        // 原版 `slideDims`：页面比例取牌组第一张的 `aspect_ratio`，没有就 16:9。
-        let aspect = snap
-            .aspect_source
-            .as_ref()
-            .and_then(|slide| slide.get("aspect_ratio"))
-            .and_then(Value::as_str)
-            .and_then(parse_aspect)
-            .unwrap_or(AspectRatio::Ratio16x9);
+        // 原版 `slideDims`：页面比例取牌组第一张的 `aspect_ratio`；缺字段时用项目比例
+        // （缩略图按它渲染），不再落到 16:9（见 `super::board_aspect`）。
+        let aspect = super::board_aspect(snap.aspect_source.as_ref(), self.model.read(cx).aspect);
         let aspect_ratio = aspect.height() as f32 / aspect.width() as f32;
 
         // ── 尺寸：先按窗口算出两栏的宽度，再按看板栏内宽算列数（原版 auto-fill） ──

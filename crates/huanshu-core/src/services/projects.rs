@@ -170,7 +170,8 @@ impl Step1ProjectMeta {
     }
 }
 
-fn step1_meta_key(id: i64) -> String {
+/// `app_settings` 里第一步附加信息的键（`.keynn` 导入要补写同一份，见 `storage::import_project`）。
+pub(crate) fn step1_meta_key(id: i64) -> String {
     format!("project_meta:{id}")
 }
 

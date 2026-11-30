@@ -406,6 +406,16 @@ pub fn insert_new_slide(
             new_slide["section"] = section;
         }
     }
+    // 比例也沿用上一页：`aspect_ratio` 不在任何 kind 的 `fields` 里，`create_kind_blueprint`
+    // 的 seed 复制只在换版式时带上它（那里的特判），新建页在这里单独补，避免新页缺比例字段。
+    let aspect = deck
+        .get(active)
+        .and_then(|previous| previous.get("aspect_ratio"))
+        .filter(|value| has_meaningful_value(value))
+        .cloned();
+    if let Some(aspect) = aspect {
+        new_slide["aspect_ratio"] = aspect;
+    }
     let at = active + 1;
     let mut deck = deck.to_vec();
     deck.insert(at.min(deck.len()), new_slide);

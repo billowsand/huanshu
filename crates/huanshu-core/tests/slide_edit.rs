@@ -365,6 +365,24 @@ fn aspect_ratio_survives_a_slide_filter() {
     assert_eq!(filtered, json!({"kind": "cover", "title": "标题"}));
 }
 
+/// 有意修改：新建一页也沿用上一页的 `aspect_ratio`（原版 `onKindPicked` 的新建分支不带
+/// seed，新页没有比例字段，32:9 / 48:9 牌组里就出现缺比例的页）。同样**不**依赖快照：
+/// 就算有人把 TypeScript 改回去、重跑脚本生成新快照，这里也会红。
+#[test]
+fn a_new_slide_inherits_the_previous_pages_aspect_ratio() {
+    let schema = editor_schema();
+    let deck = vec![
+        json!({"kind": "cover", "title": "封面", "aspect_ratio": "ratio_32x9"}),
+        json!({"kind": "feature_grid", "title": "内容页"}),
+    ];
+    let added = edit::insert_new_slide(&schema, &deck, 0, "section_list");
+    assert_eq!(added.deck[1]["aspect_ratio"], json!("ratio_32x9"));
+    assert_eq!(added.active, 1);
+    // 上一页没有该字段时新页也不带，不会凭空补上。
+    let added = edit::insert_new_slide(&schema, &deck, 1, "section_list");
+    assert!(added.deck[2].get("aspect_ratio").is_none());
+}
+
 /// 数组越界赋值留的空洞：JS 序列化成 `null`，这里按下标补 `Null`。
 #[test]
 fn array_holes_become_nulls() {

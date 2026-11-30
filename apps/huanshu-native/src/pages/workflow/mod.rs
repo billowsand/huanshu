@@ -202,6 +202,17 @@ pub(super) fn parse_aspect(text: &str) -> Option<AspectRatio> {
     }
 }
 
+/// 看板卡片比例（原版 `slideDims`）：牌组第一张的 `aspect_ratio` 优先，缺字段时用**项目比例**。
+/// 不落到 16:9——缩略图按项目比例渲染（`services::export::prepare_export_values`），
+/// 卡片形状必须跟它一致，否则宽屏牌组的看板卡片与图对不上。
+pub(super) fn board_aspect(slide: Option<&serde_json::Value>, project: AspectRatio) -> AspectRatio {
+    slide
+        .and_then(|slide| slide.get("aspect_ratio"))
+        .and_then(serde_json::Value::as_str)
+        .and_then(parse_aspect)
+        .unwrap_or(project)
+}
+
 /// 去掉扩展名的文件名（原版 `filename.replace(/\.[^.]+$/, '')`）。
 fn strip_extension(name: &str) -> String {
     match name.rfind('.') {
@@ -263,6 +274,9 @@ pub struct WorkflowPage {
     /// 牌组落库的代次（[`Self::commit_deck`] 每提交一次加一）：迟到的落库结果整条作废，
     /// 不会去清掉后一次提交的「保存中」标记、也不会写回旧错误。
     deck_save_seq: u64,
+    /// 用户已在「重新生成会丢掉已插入素材」的确认框里点过继续，下一次
+    /// [`Self::start_generation`] 不再弹框。
+    media_warning_ack: bool,
     /// 持有订阅即保活：字段不读，但 drop 时会退订。
     #[allow(dead_code)]
     subscriptions: Vec<Subscription>,
@@ -274,9 +288,6 @@ impl WorkflowPage {
         id: Option<i64>,
         step: Option<Step>,
         window: &mut Window,
-    /// 用户已在「重新生成会丢掉已插入素材」的确认框里点过继续，下一次
-    /// [`Self::start_generation`] 不再弹框。
-    media_warning_ack: bool,
         cx: &mut Context<Self>,
     ) -> Self {
         let model = cx.new(|_| ProjectModel {
@@ -357,6 +368,7 @@ impl WorkflowPage {
             generation_dirty: false,
             pending_step: None,
             deck_save_seq: 0,
+            media_warning_ack: false,
             subscriptions,
         };
         match id {
@@ -368,7 +380,6 @@ impl WorkflowPage {
                     page.generation.update(cx, |store, cx| store.reset(cx));
                 }
                 page.mount_step(Step::Prepare, window, cx);
-            media_warning_ack: false,
             }
         }
         page
@@ -848,17 +859,6 @@ impl WorkflowPage {
     // ── 开始 AI 生成（原版 `onStep1StartGenerate`） ───────────────────────────
 
     pub fn start_generation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let (name, md, granularity, aspect) = {
-            let model = self.model.read(cx);
-            (
-                model.name.clone(),
-                model.md_content.clone(),
-                model.granularity,
-                model.aspect,
-            )
-        };
-        // 原版 `canGenerate`：别的项目在生成或重试时也不能开始（第二步「重新生成全部」
-        // 在静态状态下也看得到，这里一并挡住，免得切到第 2 步却什么都没发生）。
         // 牌组里已有手动插入的素材：重新生成会整副换掉，图片与图注一起丢。先让用户
         // 确认（原版没有这条，它也没有按页插图）；确认后同一次调用继续往下走。
         let images = huanshu_core::media_placement::media_count(&self.model.read(cx).deck);
@@ -915,6 +915,17 @@ impl WorkflowPage {
 
     /// 真正开始生成（确认框之后）。
     fn begin_generation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (name, md, granularity, aspect) = {
+            let model = self.model.read(cx);
+            (
+                model.name.clone(),
+                model.md_content.clone(),
+                model.granularity,
+                model.aspect,
+            )
+        };
+        // 原版 `canGenerate`：别的项目在生成或重试时也不能开始（第二步「重新生成全部」
+        // 在静态状态下也看得到，这里一并挡住，免得切到第 2 步却什么都没发生）。
         if md.trim().is_empty() || name.trim().is_empty() || self.generation.read(cx).busy() {
             return;
         }
@@ -971,7 +982,17 @@ impl WorkflowPage {
                         } else {
                             serde_json::from_str(&blueprints_json).unwrap_or_default()
                         };
-                        let project_aspect = project.aspect_ratio.unwrap_or(AspectRatio::Ratio16x9);
+                        // 比例兜底链：项目列缺（旧数据、导入过 .keynn 的行）时从牌组第一张推断，
+                        // 都没有才 16:9——照抄 16:9 会让宽屏牌组在界面上按 16:9 显示。
+                        let deck_aspect = deck
+                            .first()
+                            .and_then(|slide| slide.get("aspect_ratio"))
+                            .and_then(serde_json::Value::as_str)
+                            .and_then(parse_aspect);
+                        let project_aspect = project
+                            .aspect_ratio
+                            .or(deck_aspect)
+                            .unwrap_or(AspectRatio::Ratio16x9);
                         page.model.update(cx, |model, cx| {
                             model.name = project.name;
                             model.md_content = project.md_content;
@@ -1451,5 +1472,36 @@ impl Render for WorkflowPage {
                 ))
             })
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// 看板比例：页自身的 `aspect_ratio` 优先，缺字段时按项目比例排卡（缩略图按项目比例
+    /// 渲染），不落 16:9——32:9 / 48:9 的旧牌组缺该字段时看板会按 16:9 排卡、与图对不上。
+    #[test]
+    fn board_aspect_falls_back_to_the_project_ratio() {
+        assert_eq!(
+            board_aspect(Some(&json!({"aspect_ratio": "ratio_32x9"})), AspectRatio::Ratio16x9),
+            AspectRatio::Ratio32x9
+        );
+        assert_eq!(
+            board_aspect(Some(&json!({"title": "封面"})), AspectRatio::Ratio48x9),
+            AspectRatio::Ratio48x9,
+            "缺 aspect_ratio 的页（旧数据）按项目比例排卡"
+        );
+        assert_eq!(
+            board_aspect(Some(&json!({"aspect_ratio": null})), AspectRatio::Ratio32x9),
+            AspectRatio::Ratio32x9
+        );
+        assert_eq!(
+            board_aspect(Some(&json!({"aspect_ratio": "ratio_21x9"})), AspectRatio::Ratio32x9),
+            AspectRatio::Ratio32x9,
+            "非法值也回落项目比例"
+        );
+        assert_eq!(board_aspect(None, AspectRatio::Ratio48x9), AspectRatio::Ratio48x9);
     }
 }

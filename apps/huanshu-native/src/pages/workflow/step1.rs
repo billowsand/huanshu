@@ -179,6 +179,19 @@ impl Step1 {
             cx.notify();
         });
         if let Some(id) = id {
+            // 比例列与第一步附加信息**一起**写：只写列的话 meta 还留着旧值，而读回时 meta
+            // 优先于列（`WorkflowPage::load_project`），下一次自动保存又会把旧值写回列。
+            let meta = {
+                let model = self.model.read(cx);
+                Step1ProjectMeta {
+                    md_filename: model.md_filename.clone(),
+                    granularity: model.granularity.as_str().to_string(),
+                    aspect_ratio: super::aspect_str(aspect).to_string(),
+                }
+            };
+            if let Err(error) = projects::set_step1_project_meta(self.handle.shared(), id, &meta) {
+                eprintln!("[native] 保存比例失败：{error}");
+            }
             if let Err(error) =
                 projects::update_project_aspect_ratio(self.handle.shared(), id, aspect)
             {
