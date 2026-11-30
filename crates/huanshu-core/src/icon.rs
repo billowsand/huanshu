@@ -16,6 +16,12 @@ pub struct IconRecord {
     pub search_text: String,
 }
 
+/// Reports `(done, total)` icon counts while embeddings are being computed.
+///
+/// Called from the async task after every embedded batch, so it must be cheap and
+/// thread-safe; the settings dialog forwards it to its progress bar.
+pub type EmbeddingProgress<'a> = &'a (dyn Fn(usize, usize) + Send + Sync);
+
 #[derive(Debug, Clone)]
 pub struct IconIndex {
     icons: Vec<IconRecord>,
@@ -110,15 +116,20 @@ impl IconIndex {
         client: &LmStudioClient,
         embedding_model: &str,
         db: &std::sync::Arc<std::sync::Mutex<Connection>>,
+        progress: EmbeddingProgress<'_>,
     ) -> Result<usize> {
         if self.icons.is_empty() {
+            progress(0, 0);
             self.icon_embeddings = Some(Vec::new());
             self.embedding_model = Some(embedding_model.to_string());
             return Ok(0);
         }
 
         let texts: Vec<String> = self.icons.iter().map(|i| i.search_text.clone()).collect();
-        let embeddings = client.embed(embedding_model, &texts).await?;
+        progress(0, texts.len());
+        let embeddings = client
+            .embed_with_progress(embedding_model, &texts, progress)
+            .await?;
         if embeddings.len() != texts.len() {
             anyhow::bail!(
                 "embed count mismatch: sent {}, got {}",
@@ -387,4 +398,21 @@ fn lexical_score(query_tokens: &[String], candidate: &str) -> f32 {
         }
     }
     matched / query_tokens.len() as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 「重新构建」走的就是 `load`（不查缓存）+ `embed_all`。这里锁定前半句：
+    /// 一旦 `load` 开始返回缓存，重新构建会静默变成空操作。
+    #[test]
+    fn load_without_cache_leaves_all_icons_unembedded() {
+        let index = IconIndex::load(Path::new(".")).expect("load the embedded icon set");
+        assert!(
+            !index.is_empty(),
+            "the vendored Carbon set must be embedded"
+        );
+        assert!(!index.is_embedded());
+    }
 }

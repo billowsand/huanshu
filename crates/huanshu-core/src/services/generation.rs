@@ -13,7 +13,7 @@ use std::path::Path;
 use crate::config::GenerationConfig;
 use crate::db::{self, GenerationLogEntry, GenerationRun};
 use crate::events::{CoreEvent, EventSink, GenerationEvent, GenerationLogEvent, PageStatusEvent};
-use crate::icon::IconIndex;
+use crate::icon::{EmbeddingProgress, IconIndex};
 use crate::lmstudio::LmStudioClient;
 use crate::state::SharedState;
 use crate::types::SlideBlueprint;
@@ -1042,8 +1042,14 @@ async fn run_pipeline(
             "首次使用，正在预计算图标向量...",
             0.04,
         );
+        let no_progress = |_: usize, _: usize| {};
         icon_index
-            .embed_all(&embedding_client, &config.embedding.model, &db)
+            .embed_all(
+                &embedding_client,
+                &config.embedding.model,
+                &db,
+                &no_progress,
+            )
             .await?;
         emit_progress(&events, &db, run_id, "init", "图标向量缓存已生成", 0.05);
     }
@@ -1525,6 +1531,42 @@ async fn run_pipeline(
 /// Ensure icon embeddings are computed and cached.
 /// Call this on app startup to avoid first-generation delay.
 pub async fn ensure_icon_embeddings(state: &SharedState) -> Result<()> {
+    let no_progress = |_: usize, _: usize| {};
+    ensure_icon_embeddings_with_progress(state, &no_progress).await
+}
+
+/// [`ensure_icon_embeddings`] with `(done, total)` icon counts for a progress bar.
+pub async fn ensure_icon_embeddings_with_progress(
+    state: &SharedState,
+    progress: EmbeddingProgress<'_>,
+) -> Result<()> {
+    embed_icon_cache(state, false, progress).await
+}
+
+/// Rebuild the icon embedding cache from scratch (设置 → 存储与缓存 →「重新构建」).
+///
+/// Unlike [`ensure_icon_embeddings`], this deliberately ignores an existing cache:
+/// every icon is embedded again and `db::store_icon_embeddings` replaces the previous
+/// rows. The old vectors stay usable until the embedding call succeeds, so a failed
+/// rebuild (server down, wrong model, missing key) leaves the working cache untouched.
+pub async fn rebuild_icon_embeddings(state: &SharedState) -> Result<()> {
+    let no_progress = |_: usize, _: usize| {};
+    rebuild_icon_embeddings_with_progress(state, &no_progress).await
+}
+
+/// [`rebuild_icon_embeddings`] with `(done, total)` icon counts for a progress bar.
+pub async fn rebuild_icon_embeddings_with_progress(
+    state: &SharedState,
+    progress: EmbeddingProgress<'_>,
+) -> Result<()> {
+    embed_icon_cache(state, true, progress).await
+}
+
+async fn embed_icon_cache(
+    state: &SharedState,
+    rebuild: bool,
+    progress: EmbeddingProgress<'_>,
+) -> Result<()> {
     let (settings, project_dir, db) = {
         let st = state.lock().unwrap();
         (
@@ -1542,19 +1584,34 @@ pub async fn ensure_icon_embeddings(state: &SharedState) -> Result<()> {
 
     let embedding_client = config.embedding_client().map_err(|e| e.to_string())?;
 
-    let mut icon_index = {
+    let mut icon_index = if rebuild {
+        // No cache lookup: `embed_all` must recompute every vector. The previous rows
+        // are only replaced once the whole embedding call has succeeded.
+        IconIndex::load(&config.project_dir).map_err(|e| e.to_string())?
+    } else {
         let conn = db.lock().unwrap();
         IconIndex::load_with_cache(&config.project_dir, &config.embedding.model, &*conn)
             .map_err(|e| e.to_string())?
     };
 
-    if !icon_index.is_embedded() {
-        println!("[icon-index] embedding icons at startup...");
+    if rebuild && icon_index.is_empty() {
+        return Err("没有可用的图标库，无法重新构建向量缓存".to_string());
+    }
+
+    if rebuild || !icon_index.is_embedded() {
+        println!(
+            "[icon-index] {}...",
+            if rebuild {
+                "rebuilding icon embeddings (requested from settings)"
+            } else {
+                "embedding icons at startup"
+            }
+        );
         icon_index
-            .embed_all(&embedding_client, &config.embedding.model, &db)
+            .embed_all(&embedding_client, &config.embedding.model, &db, progress)
             .await
             .map_err(|e| e.to_string())?;
-        println!("[icon-index] startup embedding complete");
+        println!("[icon-index] embedding complete");
     }
 
     {
@@ -1931,7 +1988,6 @@ mod tests {
         let err = plan_page_retry(&conn, &orphan_run, 0, None).unwrap_err();
         assert!(err.contains("不属于任何项目"), "{err}");
     }
-}
 
     /// 重试的比例：页自身优先，缺 `aspect_ratio` 字段时用运行所属项目的比例，
     /// 都没有才 16:9——不能一律 16:9，否则宽屏牌组里缺字段的页重试后被写死 16:9。
@@ -2002,3 +2058,48 @@ mod tests {
             crate::types::AspectRatio::Ratio16x9
         );
     }
+
+    /// 「重新构建」失败（向量服务连不上）时，旧缓存必须原样保留，状态也不能被改成已就绪。
+    /// `embed_all` 先请求、全部成功后才写库，这里锁住这个顺序。
+    #[tokio::test]
+    async fn a_failed_rebuild_keeps_the_previous_icon_cache() {
+        let state = test_state();
+        // A free port that is closed again: connect() is refused immediately, so the failure
+        // happens before `embed_all` ever reaches `store_icon_embeddings`.
+        let port = {
+            let probe = std::net::TcpListener::bind("127.0.0.1:0").expect("bind probe port");
+            probe.local_addr().unwrap().port()
+        };
+        {
+            let mut st = state.lock().unwrap();
+            st.settings.embedding.base_url = format!("http://127.0.0.1:{port}");
+            st.settings.embedding.model = "sentinel-model".to_string();
+            st.settings.embedding.api_key.clear();
+            let conn = st.db.lock().unwrap();
+            db::store_icon_embeddings(
+                &conn,
+                "sentinel-model",
+                crate::embedded_icons::CARBON_VERSION,
+                &[("i-carbon:home".to_string(), "carbon home".to_string())],
+                &[vec![0.25, 0.5]],
+            )
+            .expect("seed the previous cache");
+        }
+
+        let error = rebuild_icon_embeddings(&state)
+            .await
+            .expect_err("rebuild must fail when the embedding service is unreachable");
+        assert!(!error.is_empty());
+
+        let st = state.lock().unwrap();
+        let conn = st.db.lock().unwrap();
+        let rows: i64 = conn
+            .query_row("SELECT COUNT(*) FROM icon_embeddings", [], |row| row.get(0))
+            .expect("count cached rows");
+        assert_eq!(
+            rows, 1,
+            "a failed rebuild must leave the previous vectors untouched"
+        );
+        assert!(!st.app_settings.embeddings_ready);
+    }
+}

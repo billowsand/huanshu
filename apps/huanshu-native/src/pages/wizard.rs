@@ -7,6 +7,7 @@
 
 use std::path::PathBuf;
 
+use futures::StreamExt as _;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::Disableable as _;
 use gpui_kit::prelude::*;
@@ -346,10 +347,37 @@ impl WizardPage {
             .iter()
             .map(|form| form.read(cx).draft.clone())
             .collect();
+        // core 每完成一批图标向量就报 `(done, total)`；这里换成百分数与「N / M」文案。
+        let (progress_tx, mut progress_rx) = futures::channel::mpsc::unbounded::<(usize, usize)>();
+        cx.spawn_in(window, async move |this, window| {
+            while let Some((done, total)) = progress_rx.next().await {
+                let _ = this.update_in(window, |page, _window, cx| {
+                    // 完成回调可能先到；它已经把进度设成 100，迟到的批次不能再改回去。
+                    if !page.initializing {
+                        return;
+                    }
+                    page.embedding_progress = if total > 0 {
+                        (done * 100 / total) as u8
+                    } else {
+                        0
+                    };
+                    page.embedding_status = if total > 0 {
+                        format!("正在向量化图标 {done} / {total}")
+                    } else {
+                        "正在读取图标库...".to_string()
+                    };
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
         run_async(
             window,
             cx,
             async move {
+                let progress = move |done: usize, total: usize| {
+                    let _ = progress_tx.unbounded_send((done, total));
+                };
                 let [llm, embedding, multimodal]: [_; 3] = services
                     .try_into()
                     .map_err(|_| "服务数量不对".to_string())?;
@@ -358,7 +386,7 @@ impl WizardPage {
                 current.embedding = embedding;
                 current.multimodal = multimodal;
                 settings::save_settings(&shared, current)?;
-                generation::ensure_icon_embeddings(&shared).await
+                generation::ensure_icon_embeddings_with_progress(&shared, &progress).await
             },
             |page: &mut Self, result, _window, cx| {
                 page.initializing = false;

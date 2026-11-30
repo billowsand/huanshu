@@ -112,7 +112,10 @@ pub struct SettingsPage {
 
     /// `app_settings` 快照（向量缓存状态、目录展示用）。
     app_settings: AppGlobalSettings,
-    initializing_embeddings: bool,
+    /// 初始化 / 重新构建图标向量缓存期间为真：挡住保存、返回与切换分区。
+    embedding_busy: bool,
+    /// 当前这次 `embedding_busy` 是「重新构建」而不是首次初始化（按钮与对话框文案用）。
+    embedding_rebuilding: bool,
     embedding_message: String,
 
     /// 读设置失败的原因（原版 `!ready`）：为 `Some` 时整页只显示
@@ -250,7 +253,8 @@ impl SettingsPage {
             preview_tab: PreviewTab::Slides,
             preview_role: FontRole::Body,
             app_settings,
-            initializing_embeddings: false,
+            embedding_busy: false,
+            embedding_rebuilding: false,
             embedding_message: String::new(),
             load_error,
             focus,
@@ -456,7 +460,7 @@ impl SettingsPage {
     }
 
     fn revert(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.initializing_embeddings {
+        if self.embedding_busy {
             return;
         }
         let baseline = self.baseline.clone();
@@ -491,7 +495,7 @@ impl SettingsPage {
     /// 读失败过的一页不许保存（原版 `save()` 开头的 `!ready.value` 就 return）：草稿里是默认值，
     /// 写回去会把用户原来的配置覆盖掉。按钮那边也禁用了，这里是第二道。
     fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.initializing_embeddings || self.saving || !self.ready() || !self.dirty(cx) {
+        if self.embedding_busy || self.saving || !self.ready() || !self.dirty(cx) {
             return;
         }
         // 保存前校验：repair 0–10 整数、concurrency 1–32 整数，失败跳到生成设置分区。
@@ -577,7 +581,7 @@ impl SettingsPage {
     ///
     /// 回的是进设置之前那条路由（原版 `goBack()`）；没读到设置时没有可保存的东西，直接走。
     fn leave(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.initializing_embeddings {
+        if self.embedding_busy {
             return;
         }
         if !self.ready() || !self.dirty(cx) {
@@ -709,7 +713,7 @@ impl Render for SettingsPage {
                     })
                     .child(tab.label())
                     .on_click(cx.listener(move |page, _event, _window, cx| {
-                        if page.initializing_embeddings {
+                        if page.embedding_busy {
                             return;
                         }
                         page.tab = tab;
