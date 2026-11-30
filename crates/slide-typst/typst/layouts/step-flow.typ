@@ -24,8 +24,16 @@
     }
     let title-h = calc.max(..steps.map(s => measure(block(width: text-w, title(s))).height))
     let body-h = calc.max(0pt, ..steps.map(s => measure(block(width: text-w, body(s))).height))
+    // The cards fill the body below the node row and their aligned title/body
+    // block is centered inside, so a sparse flow no longer floats between two
+    // empty bands. Content taller than the fill height pushes the total past
+    // `h`, keeping fit-height's measurement honest. The top gap gives the
+    // number chips (placed 0.35rem above the nodes) room to breathe.
+    let top-gap = 1 * rem
+    let card-h = calc.max(h - top-gap - node-h - 1 * rem, title-h + body-h + 2 * card-pad.y * f)
     let track-x = col-w / 2
     block(width: w, {
+      v(top-gap)
       // `.sf-track`: hairline joining the node centers, drawn under the nodes.
       // Terminal sets it to the solid border color (`opacity: 1`); the glass
       // themes draw a transparent→edge→transparent gradient at 45% opacity.
@@ -82,15 +90,16 @@
               v(1 * rem)
               block(
                 width: 100%,
+                height: card-h,
                 // `.sf-hcard`: paper on light-notes; tone-tinted elsewhere.
                 fill: if is-terminal(ctx) or is-glass(ctx) { tone.bg } else { th.paper },
                 stroke: 1 * px + tone.border,
                 radius: if is-glass(ctx) { th.radius.card * px } else { 2 * px },
                 inset: (x: card-pad.x, y: card-pad.y * f),
-                align(center, {
+                center-v(text-w, card-h - 2 * card-pad.y * f, align(center, {
                   block(height: title-h, title(step))
                   block(height: body-h, body(step))
-                }),
+                })),
               )
             })
           }),
@@ -155,12 +164,10 @@
 #let render(ctx, slide) = content-page(ctx, slide, footer: slide.at("footer", default: none), (w, h) => {
   let steps = slide.at("steps", default: ())
   if steps.len() == 0 { return }
-  let vertical-direction = slide.at("direction", default: "horizontal") == "vertical"
-  // Four or more steps on an ultra-wide page: a single row of cards leaves the
-  // middle band of the canvas empty, so use the vertical flow (node column +
-  // full-width cards) and let it fill the height.
-  let wide-vertical = aspect-of(ctx) != "ratio_16x9" and steps.len() >= 4
-  if vertical-direction or wide-vertical {
+  // Direction is the author's choice on every aspect. Wide pages keep the
+  // horizontal flow: the generator caps step_flow at four steps, which still
+  // leaves each card ~400px on 32:9 — a vertical stack would waste the canvas.
+  if slide.at("direction", default: "horizontal") == "vertical" {
     vertical(ctx, steps, w, h)
   } else {
     horizontal(ctx, steps, w, h)

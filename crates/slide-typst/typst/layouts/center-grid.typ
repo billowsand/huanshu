@@ -2,9 +2,8 @@
 // a centered column — badge, title with an optional accent line, a short rule,
 // a grid of toned memo tiles and a footnote — vertically centered on the page.
 //
-// The screen version caps the grid at `max-w-2xl` (672px) for every aspect
-// ratio, which squeezes eight or twelve columns into slivers on 32:9 and 48:9;
-// here the cap grows with the canvas width.
+// 16:9 keeps the screen version's `max-w-2xl` (672px) grid cap; wide pages
+// split into a hero column (badge/title/accent/footer) and a tile grid.
 
 #import "../lib/components.typ": *
 
@@ -56,9 +55,8 @@
   let items = if items == none { () } else { items }
   let badge = slide.at("badge", default: none)
   let accent = slide.at("accent", default: none)
-  let aspect = aspect-of(ctx)
-  let wf = if aspect == "ratio_48x9" { 3 } else if aspect == "ratio_32x9" { 2 } else { 1 }
-  let cols = calc.max(1, calc.min(4 * wf, items.len()))
+  // `column` only runs on 16:9; wide pages use the hero/tiles split in `render`.
+  let cols = calc.max(1, calc.min(4, items.len()))
   let gap = 20 * px * f // `gap-5`
 
   align(center, tag-pill(ctx, if has(badge) { badge } else { "总结" }, size: ctx.ty.subtitle * f))
@@ -81,7 +79,7 @@
   align(center, divider-line(ctx, calc.min(256 * px, width), height: 2 * px, faded: true))
   v(16 * px * f + gap) // `.slide-header` margin-bottom, then the column gap
   if items.len() > 0 {
-    let grid-w = calc.min(672 * px * wf, width)
+    let grid-w = calc.min(672 * px, width)
     align(center, block(width: grid-w, tile-grid(ctx, items, cols, grid-w, f)))
   }
   let footer = slide.at("footer", default: none)
@@ -92,8 +90,10 @@
 }
 
 // Hero column of a wide page: badge, title, accent, rule and footer stacked on
-// the left, while the tiles take the right half of the canvas.
-#let hero-column(ctx, slide, width, height, f) = {
+// the left, while the tiles take the right half of the canvas. The stack keeps
+// its natural height — a fixed-height block would make `fit-height` measure the
+// box instead of the content and never shrink an overlong title.
+#let hero-column(ctx, slide, width, f) = {
   let th = ctx.theme
   let badge = slide.at("badge", default: none)
   let accent = slide.at("accent", default: none)
@@ -107,7 +107,7 @@
     fill: fill,
     tracking: th.tracking.title,
   )
-  block(width: width, height: height, stack(
+  stack(
     spacing: 16 * px * f,
     tag-pill(ctx, if has(badge) { badge } else { "总结" }, size: ctx.ty.subtitle * f),
     title-line(slide.title, th.ink),
@@ -118,7 +118,7 @@
     ..if has(footer) {
       (txt(ctx, "caption", ctx.ty.meta * f, 1.45, rich(footer)),)
     },
-  ))
+  )
 }
 
 #let render(ctx, slide) = layout(size => {
@@ -141,7 +141,7 @@
     grid(
       columns: (lead-w, grid-w),
       column-gutter: gutter,
-      fit-height(lead-w, size.height, f => hero-column(ctx, slide, lead-w, size.height, f), slide-index: ctx.index, center: true),
+      fit-height(lead-w, size.height, f => hero-column(ctx, slide, lead-w, f), slide-index: ctx.index, center: true),
       tiles,
     )
   }

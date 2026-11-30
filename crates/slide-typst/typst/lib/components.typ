@@ -239,24 +239,30 @@
 // width and full height (`lead: false` keeps the classic top header for layouts
 // that already split the page themselves, e.g. media).
 #let content-page(ctx, slide, body, footer: none, footer-gap: 16, subtitle-gap: 8, gap-after-header: 0, lead: true) = layout(size => {
-  let foot = footnote-line(ctx, footer, gap: footer-gap)
-  let foot-h = if foot == none { 0pt } else { measure(block(width: size.width, foot)).height }
   let aspect = aspect-of(ctx)
   if lead and aspect != "ratio_16x9" {
     let share = if aspect == "ratio_48x9" { 0.22 } else { 0.28 }
     let lead-w = size.width * share
     let gutter = 24 * px
     let body-w = size.width - lead-w - gutter
+    // The footnote belongs to the content: it centers under the body column,
+    // not the whole page. The lead column already carries the section number,
+    // so the corner watermark is skipped on this branch.
+    let foot = footnote-line(ctx, footer, gap: footer-gap)
+    let foot-h = if foot == none { 0pt } else { measure(block(width: body-w, foot)).height }
     let avail = size.height - foot-h
-    section-num(ctx, slide.at("section", default: none))
     grid(
       columns: (lead-w, body-w),
       column-gutter: gutter,
       lead-column(ctx, slide, lead-w, avail),
       block(width: body-w, height: avail, body(body-w, avail)),
     )
-    foot
+    if foot != none {
+      grid(columns: (lead-w, body-w), column-gutter: gutter, [], foot)
+    }
   } else {
+    let foot = footnote-line(ctx, footer, gap: footer-gap)
+    let foot-h = if foot == none { 0pt } else { measure(block(width: size.width, foot)).height }
     let header = block(width: size.width, slide-header(ctx, slide, subtitle-gap: subtitle-gap))
     let header-h = measure(header).height
     let avail = size.height - header-h - foot-h - gap-after-header * px

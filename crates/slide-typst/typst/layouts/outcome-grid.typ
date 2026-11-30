@@ -57,11 +57,12 @@
   )
 }
 
-#let layout-cards(ctx, cards, d, width, f) = {
+// `col-w` comes from the caller so a short last row keeps the same tracks as
+// the full rows above it.
+#let layout-cards(ctx, cards, d, col-w, f) = {
   let th = ctx.theme
   let n = cards.len()
   let gap = d.gap * rem * f
-  let col-w = (width - gap * (n - 1)) / n
   let s = ctx.ty.meta / rem
   let pad-x = d.pad-x * rem * s
   let pad-y = d.pad-y * rem * s * f
@@ -119,10 +120,17 @@
   let cols = if wide and n > 4 { 3 } else { n }
   let build(f) = {
     v(16 * px * f) // `mt-4`
+    let gap = d.gap * rem * f
+    let col-w = (width - gap * (cols - 1)) / cols
     let chunks = range(0, n, step: cols).map(i => cards.slice(i, calc.min(i + cols, n)))
     stack(
       spacing: 16 * px * f,
-      ..chunks.map(chunk => layout-cards(ctx, chunk, d, width, f)),
+      ..chunks.map(chunk => {
+        let row = layout-cards(ctx, chunk, d, col-w, f)
+        // A short last row (5 cards = 3+2) is centred on the same tracks,
+        // like feature_grid, instead of stretching into wider cards.
+        if chunk.len() < cols { align(center, row) } else { row }
+      }),
     )
     if has(note) {
       v(16 * px * f)

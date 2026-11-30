@@ -3,8 +3,9 @@
 //
 // Card grid per count (16:9): ≤2 one column; 3 one column with index | text |
 // icon rows; 4 two columns; 5 two on top, three below; 6 three columns.
-// Wider ratios use 3 (32:9) or 4 (48:9) columns. Unlike the screen version,
-// card titles are never cut off: everything shrinks together until it fits.
+// Wide ratios (32:9 / 48:9) stack the cards as full-width agenda rows: one
+// column, two past six cards. Unlike the screen version, card titles are
+// never cut off: everything shrinks together until it fits.
 
 #import "../lib/components.typ": *
 
@@ -199,15 +200,11 @@
   // Wide pages stack the cards as full-width agenda rows: a grid of tall
   // columns would leave each card mostly empty.
   let rows = if not standard and count > 6 { 2 } else { 1 }
+  // Wide pages: full-width agenda rows (one column; two past six cards).
+  // 16:9 picks its columns per count in `card-cells`.
   let cols = if not standard {
     if rows == 1 { 1 } else { calc.ceil(count / 2) }
-  } else if aspect == "ratio_48x9" {
-    4
-  } else if aspect == "ratio_32x9" {
-    3
-  } else {
-    none
-  }
+  } else { none }
   let compact = standard and count >= 5
   let gap = (if aspect == "ratio_48x9" { 1.4 } else if aspect == "ratio_32x9" { 1.2 } else { 1 }) * rem
   let pad = (if compact { 1.1 } else { 1.5 }) * rem

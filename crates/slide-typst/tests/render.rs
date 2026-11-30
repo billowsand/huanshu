@@ -344,6 +344,132 @@ fn wide_aspect_ratios_render() {
     }
 }
 
+/// Wide split_layers must measure the spread ladder they actually render:
+/// with more thin layers than the 48px row floor allows, the page reports the
+/// overflow instead of silently clipping the sheet.
+#[test]
+fn wide_split_layers_report_overflow_instead_of_silent_clipping() {
+    let layers: Vec<_> = (1..=8)
+        .map(|i| json!({ "title": format!("层级{i}"), "meta": "模块" }))
+        .collect();
+    let slides = [json!({
+        "kind": "split_layers",
+        "title": "层级",
+        "left_items": [{ "title": "职责", "body": "说明" }],
+        "layers": layers,
+    })];
+    let rendered = renderer()
+        .render_pdf(
+            &slides,
+            &ExportOptions {
+                aspect_ratio: "ratio_32x9".to_string(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(rendered.pages, 1);
+    assert!(
+        !rendered.overflows.is_empty(),
+        "8 thin layers cannot fit the 48px row floor on 32:9 and must be reported"
+    );
+}
+
+/// A short last row in a wide outcome grid keeps the column tracks of the
+/// rows above (5 cards = 3+2): centered on the same pitch, not stretched.
+#[test]
+fn wide_outcome_grid_short_row_keeps_the_column_tracks() {
+    let cards: Vec<_> = ["成果一", "成果二", "成果三", "成果四", "成果五"]
+        .iter()
+        .map(|t| json!({ "title": t, "body": "说明" }))
+        .collect();
+    let slides = [json!({ "kind": "outcome_grid", "title": "成果", "cards": cards })];
+    let document = renderer()
+        .compile(
+            &slides,
+            &ExportOptions {
+                aspect_ratio: "ratio_32x9".to_string(),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .document;
+    let positions = text_positions(&document, 0);
+    let x = |needle: &str| {
+        positions
+            .iter()
+            .find(|(_, text)| text == needle)
+            .unwrap_or_else(|| panic!("{needle} not found"))
+            .0
+            .x
+            .to_pt()
+    };
+    // Equal-length titles: the title spacing tracks the card pitch.
+    let pitch_top = x("成果二") - x("成果一");
+    let pitch_bottom = x("成果五") - x("成果四");
+    assert!(
+        (pitch_top - pitch_bottom).abs() < 2.0,
+        "the short row must reuse the top row's column width: {pitch_top} vs {pitch_bottom}"
+    );
+    // And the short row is centered, not left-aligned under the first card.
+    assert!(
+        x("成果四") > x("成果一") + 20.0,
+        "the short row should be centered on the tracks: {} vs {}",
+        x("成果四"),
+        x("成果一")
+    );
+}
+
+/// Wide section lists with four or more entries use two columns: entries 1-2
+/// share a row, entry 3 starts the second row under entry 1.
+#[test]
+fn wide_section_list_with_four_entries_uses_two_columns() {
+    let slides = [json!({
+        "kind": "section_list",
+        "title": "清单",
+        "list_items": [
+            { "step": "01", "title": "第一项", "body": "说明一" },
+            { "step": "02", "title": "第二项", "body": "说明二" },
+            { "step": "03", "title": "第三项", "body": "说明三" },
+            { "step": "04", "title": "第四项", "body": "说明四" },
+        ],
+    })];
+    let document = renderer()
+        .compile(
+            &slides,
+            &ExportOptions {
+                aspect_ratio: "ratio_32x9".to_string(),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .document;
+    let positions = text_positions(&document, 0);
+    let pos = |needle: &str| {
+        positions
+            .iter()
+            .find(|(_, text)| text == needle)
+            .unwrap_or_else(|| panic!("{needle} not found"))
+            .0
+    };
+    let (a, b, c) = (pos("第一项"), pos("第二项"), pos("第三项"));
+    assert!(
+        b.x.to_pt() > a.x.to_pt() + 100.0,
+        "entries 1-2 side by side: {a:?} / {b:?}"
+    );
+    assert!(
+        (b.y.to_pt() - a.y.to_pt()).abs() < 2.0,
+        "entries 1-2 share a row: {a:?} / {b:?}"
+    );
+    assert!(
+        c.y.to_pt() > a.y.to_pt() + 10.0,
+        "entry 3 on the next row: {a:?} / {c:?}"
+    );
+    assert!(
+        (c.x.to_pt() - a.x.to_pt()).abs() < 2.0,
+        "entry 3 under entry 1: {a:?} / {c:?}"
+    );
+}
+
 #[test]
 fn unsupported_and_sparse_slides_still_render() {
     let slides = vec![

@@ -26,10 +26,14 @@
   if marker == none { copy } else { grid(columns: (auto, 1fr), column-gutter: 16 * px * f, marker, copy) }
 }
 
-#let item-card(ctx, item, width, f) = {
+// `height` lets a two-column row give every card the taller one's height,
+// like CSS grid rows stretching.
+#let item-card(ctx, item, width, f, height: auto) = {
   let inset = (left: card-pad.left * px, right: card-pad.right * px, y: card-pad.y * px * f)
   let body = item-body(ctx, item, f)
-  let height = measure(block(width: width - inset.left - inset.right, body)).height + 2 * inset.y
+  let height = if height == auto {
+    measure(block(width: width - inset.left - inset.right, body)).height + 2 * inset.y
+  } else { height }
   sheet(
     ctx,
     width,
@@ -49,9 +53,22 @@
   let items = slide.at("list_items", default: ())
   let items = if items == none { () } else { items }
   if items.len() == 0 { return }
+  // Wide pages: four or more entries read as two columns; full-width rows
+  // would stretch one short sentence across the whole body.
+  let two-col = aspect-of(ctx) != "ratio_16x9" and items.len() >= 4
   let build(f) = {
     v(12 * px * f) // `mt-3`, inside the centered block as in the template
-    stack(spacing: 16 * px * f, ..items.map(item => item-card(ctx, item, width, f)))
+    if not two-col {
+      stack(spacing: 16 * px * f, ..items.map(item => item-card(ctx, item, width, f)))
+    } else {
+      let gap = 16 * px * f
+      let col-w = (width - gap) / 2
+      let chunks = range(0, items.len(), step: 2).map(i => items.slice(i, calc.min(i + 2, items.len())))
+      stack(spacing: gap, ..chunks.map(chunk => {
+        let row-h = calc.max(..chunk.map(it => measure(block(width: col-w, item-card(ctx, it, col-w, f))).height))
+        grid(columns: (col-w,) * chunk.len(), column-gutter: gap, ..chunk.map(it => item-card(ctx, it, col-w, f, height: row-h)))
+      }))
+    }
   }
   fit-height(width, avail, build, slide-index: ctx.index, center: true)
 })

@@ -22,8 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   （32:9：4-6 张卡片 / 4-6 个要点 / 4-6 步、每条正文 2-3 句；48:9 再高一档），enrich 的 `key_points`、
   normalize 与 validate 的数量上限一起放宽；版式侧把标题、章节号、副标题挪进左侧 28%（48:9 为 22%）的
   标题栏，正文占剩余整宽整高，一页读起来像两个 16:9 面板并排；宽屏另乘 1.12 / 1.2 的字号系数。
-  分版式重排：`section_intro` 改成整宽章节议程、`center_grid` 左标题右 2×2 磁贴、`feature_grid` /
-  `outcome_grid` 超过三张换行成两排、`split_layers` 层级条按整页高度平分、`step_flow` 四步以上改竖向流程。
+  分版式重排：`section_intro` 改成整宽章节议程（一列，超过六项两列）、`center_grid` 左标题右磁贴、
+  `feature_grid` / `outcome_grid` 超过三张换行成两排（末排沿用上排列宽并居中）、`section_list` 四项以上排两列、
+  `split_layers` 层级条按整页高度平分（放不下时报溢出，不再静默裁切）、`chart_focus` 图表占三分之二、
+  `step_flow` 宽屏保持横向（生成上限四步，每张卡仍有约 400px）；宽屏页脚居中在正文列下。
   **长度预算也按比例放宽**（正文 72 → 112 / 152 字、层级说明 36 → 72 / 108 字、目录标题 18 → 24 / 30 字等），
   否则提示词要求的 2-3 句会被 `normalize` 截成省略号。旧 16:9 页面渲染与截断行为逐字不变。
 - **按页插入素材 + 新「图文」版式**：生成期不再由视觉模型猜每张素材该放哪一页；用户在第三步选中目标页

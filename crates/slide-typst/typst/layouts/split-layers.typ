@@ -225,6 +225,30 @@
   )
 }
 
+// Height the spread stack truly needs at factor `f`, in the same geometry
+// `right-content-spread` renders: title, equal rows floored at 48px (each at
+// least its content plus the row inset), arrows and footer. Measuring the
+// natural `right-content` instead would accept factors whose spread rows
+// overflow the sheet and get clipped silently.
+#let spread-need(ctx, slide, f, width) = {
+  let layers = slide.at("layers", default: ())
+  let layers = if layers == none { () } else { layers }
+  let title = slide.at("layers_title", default: none)
+  let footer = slide.at("footer", default: none)
+  let arrow-h = ctx.ty.icon-xl * 1.5 * f
+  let title-h = measure(block(width: width, txt(ctx, "title", ctx.ty.card-title * f, 1.3, if has(title) { title } else { "架构层次" }))).height
+  let footer-h = if has(footer) {
+    measure(block(width: width, txt(ctx, "caption", ctx.ty.caption * f, 1.5, rich(footer)))).height + 8 * px
+  } else { 0pt }
+  let arrows = calc.max(layers.len() - 1, 0) * (arrow-h + 16 * px)
+  let inset-x = 14 * px + 12 * px
+  let row-need = calc.max(48 * px, ..layers.map(l => measure(block(
+    width: width - inset-x,
+    layer-line(ctx, l, f, width - inset-x),
+  )).height + 2 * 8 * px * f))
+  title-h + footer-h + arrows + calc.max(layers.len(), 1) * row-need
+}
+
 #let render(ctx, slide) = content-page(ctx, slide, subtitle-gap: 12, (width, avail) => {
   let th = ctx.theme
   let items = slide.at("left_items", default: ())
@@ -238,7 +262,11 @@
   let height = avail - top
   let right-pad = 16 * px
   let spread = aspect != "ratio_16x9"
-  let right-h(f) = measure(block(width: right-w - 2 * right-pad, right-content(ctx, slide, f))).height + 2 * right-pad
+  let right-h(f) = if spread {
+    spread-need(ctx, slide, f, right-w - 2 * right-pad) + 2 * right-pad
+  } else {
+    measure(block(width: right-w - 2 * right-pad, right-content(ctx, slide, f))).height + 2 * right-pad
+  }
   let fits(f) = left-column(ctx, items, left-w, height, f).at(0) <= height and right-h(f) <= height
   let f = fit-factor(fits)
   if f == none {

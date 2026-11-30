@@ -128,7 +128,10 @@
   let th = ctx.theme
   let points = slide.at("points", default: ())
   let points = if points == none { () } else { points }
-  let left-w = (width - gap * px) * 5 / 12
+  // Wide pages give the chart two thirds of the body: the interpretation
+  // points are short, the chart is the hero.
+  let left-share = if aspect-of(ctx) == "ratio_16x9" { 5 / 12 } else { 1 / 3 }
+  let left-w = (width - gap * px) * left-share
   let right-w = width - gap * px - left-w
 
   let build(f) = {
