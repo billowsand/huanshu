@@ -41,6 +41,18 @@ cargo run -p huanshu-core --example seed_demo -- $env:HUANSHU_HOME   # 已有库
 「生成记录演示」——一次以 error 结束、第 3 页失败的运行——和 60 个内容页的「长牌组」），并标记首次向导已完成；
 拒绝以真实数据目录或 bootstrap 所在目录为目标。没有 LM Studio 时，生成与重试的成功路径只能人工验收。
 
+不打开窗口也能生成与交付（同样只写 `HUANSHU_HOME`）：
+
+```powershell
+# 文稿 → 牌组（需要 <home>/data/settings.json 里配置好的模型服务）
+cargo run -p huanshu-core --example generate_deck -- target\gen-home 讲稿.md "讲稿 32:9" ratio_32x9 dark-yellow
+# 项目导出成未加密的 .keynn（可直接在应用里导入）
+cargo run -p huanshu-core --example export_project -- target\gen-home 17 target\lecture.keynn
+```
+
+`generate_deck` 走的是界面同一条 `projects` / `generation` 服务路径，事件压成逐页进度打印；
+`--open <id> --export-pdf` 仍由原生程序导出带用户字体的 PDF。
+
 ## 原生界面（`apps/huanshu-native`，GPUI Kit）
 
 逐页对照 Tauri + Vue 版，**目标是完整替代原版**：关键功能一项都不能丢，但**要贴合 GPUI、用好它的能力，不是把网页逐像素复制过来**。
@@ -319,49 +331,56 @@ cargo test -p huanshu-core --lib layout_probe -- --ignored --nocapture
 LLM 回复即使不是合法 JSON（实测出现过单引号字符串），`candidate_parsing` 也会按模式抢救出 kind/score。
 
 
-## 素材库图片与生成链路
+## 素材库图片与按页插入
 
 素材有两个来源，统一由 `crates/huanshu-core/src/assets.rs` 的 `AssetCatalog` 表达：
 
 - 项目目录下的 `figure/`、`public/` 文件：`collect_assets` 会为每个文件产出 `figure/x.png`、`/figure/x.png`、`x.png` 三种拼写；
 - 素材库图片：文件在 `<media_dir>/projects/<id>/images/`，元数据在 `media_assets` 表，引用形式是 `media:<id>`。
 
-`AssetCatalog.refs` 是「蓝图里合法可用的引用集合」（校验用），`entries` 是给提示词的目录（`media:` 条目带 caption 与宽高比）。
+`AssetCatalog.refs` 是**蓝图里合法可用的引用集合**（校验用），现在没有提示词目录。`AssetCatalog` 只做
+「合法引用集合」：**收全部素材库图片**（旧版只收前 24 张，第 25 张起会被判缺图，已修）。
 
 要点：
 
-- `run_pipeline` / `retry_generation_page` / 反馈修复三处都通过 `services/generation.rs::load_asset_catalog` 构造目录
-  （项目文件 + 该项目的素材库图片）。**不要把 `collect_assets` 直接当素材全集**——它扫不到素材库。
-- 素材库图片只有在目录里出现，`preferred_assets` 才可能带上它（`planning::normalize_preferred_assets` 丢弃未知引用），
-  `layout_rules::has_image` 才会放行 `spotlight`。
-- 导入素材时 `services/media.rs` 用 `image_size::image_dimensions` 读文件头写 `media_assets.width/height`
-  （零依赖，支持 PNG/JPEG/GIF/BMP/WebP/SVG）；`.keynn` 导出/导入携带宽高，旧包回退到读还原后的字节。
-- 给模型的素材清单一律走 `AssetCatalog::prompt_section()`，不要手写路径列表——`media:` 条目必须带 caption 与比例，模型才选得准。
-- `spotlight` 是唯一渲染图片的模板：`normalize::ensure_image_from_page_plan` 会在它缺图时用 `page.preferred_assets[0]` 兜底填充。
-  `layout_scoring` 的 `has_assets` 规则（+2.0）只做辅助加权，**不要加到能压过 content_shape 结构信号（3-4）的量级**，
-  否则会把流程/对比页抢成图片页（有单测守护这一点）。
-- 图片目前一律 `object-contain`（保比例、留白），`SlideBlueprint` 没有裁剪/遮罩/画框字段；固定画框 + `cover` +
-  槽位（16:9 / 4:3 / 1:1）是尚未实现的一步。素材库图片在自动生成里只影响「是否选 spotlight」，不影响图片自身呈现。
-
-### 图文配对（生成时，Phase 1b）
-
-caption 只说图片「是什么」，说不出它「该放哪」。所以 `generator/media_match.rs` 在 `derive_page_plans` 之后、
-2a 之前，把每张素材图片连同**文稿大纲**一起交给多模态模型：
-
-- 输入：`page_outline` 生成的分页大纲（`page_id`、页标题、章节、要点、原文摘要截断 120 字）+ 单张图片；
-- 输出：`MediaPlacement`（目标页、用途、带语境的图注）。`page_id` 经**白名单校验**，不在牌组里的一律丢弃，
-  模型编造的页码不会进 `preferred_assets`；`page_id` 为空（判断为不相关）时图注仍然保留用于回写；
-- 上限 `MAX_MATCHED_IMAGES = 12`、按 `config.concurrency` 限流、逐图容错（失败只丢这一张，退回 caption-only 行为）；
-- 结果写调试目录 `00-media-match.json`，并记入生成日志「图文配对」一行；
-- 图注回写 `media_assets.caption`（用 `db::update_media_asset_caption_only`，**只动 caption，不动用户写的 description**）；
-- `config.multimodal.model` 为空（未配置多模态）或项目没有素材图片时整段跳过，行为等同于旧路径。
-
-配对结果是**软信号**，不要改成硬约束：
-
-- `AssetCatalog::set_placements` 之后，`prompt_section_for(page_id)` 会在素材目录前插入 `Matched to this page …`
-  段（引用 + 用途）；enrich（`planning.rs`）与内容生成（`slides.rs`）两条提示词都走它；
-- `planning::merge_page_signal_patch` 只在模型**没有**给出 `preferred_assets` 时才用配对结果兜底（`take(2)`）；
-- 因此配对只提高「选对页的概率」，不剥夺模型按版式改选的能力。
+- 生成期**不选图片**（模型不做视觉配对，`preferred_assets` 恒空，`spotlight` 不会因素材自动入选；
+  enrich / 内容生成 / 反馈修复的提示词都不列素材目录），但**文稿里作者自己写的图片引用会被用上**。
+  `![说明](media:12)` / `![说明](figure/x.png)` 由 `input.rs` 解析进 `PagePlan.images`（单行图片 + 紧随的斜体图注；
+  文档标题之后、任何 H2 之前的图忽略，图片行不进正文）；有图页在规划阶段**强制 `media` 版式**
+  （与 `chart_focus` 同理：换模板会静默丢图），`normalize::ensure_media_from_page_plan` 在校验前和每轮 repair 后
+  挂 `media_items`。像素尺寸由生成服务从 `media_assets` 补进 `PagePlan.images`。
+  - 构图算法在 `media_placement::choose_layout`：按每种构图（right/left/top/bottom）里图片的**实际显示面积**
+    （`object-contain`、位图不放大）取最大；没有文字 → `gallery`；左右并列时按页序交替，避免整副牌组每页图都在同一侧。
+  - 图片栏宽度在 `media.typ` 的 `media-column-share` 里按「所有图并排的自然宽度 / 正文宽度」算（夹 16%–72%），
+    竖截图不会再塞进固定 8/12 的图片区留下大片空底；文字区超过 48% 宽且至少 2 条要点时排成两栏。
+  - 16:9 走同一套规则，夹的范围让结果与原来的固定 5/12 接近；32:9 / 48:9 则是「窄图片栏 + 宽文字栏」。
+- 用户在第三步插入图片：`media_placement::attach_media` 把图片写成页面上的 `media_items`（引用 + 图注），
+  再用新 `media` 版式渲染。页码就是牌组顺序（封面 = 第 1 页），素材挂在 slide 上，插页/删页后跟着原页走。
+- `media_placement` 是插入/删除/移动/转换/拆页的唯一规则来源，界面只调它，不自己拼路径：
+  - `Append`：追加到已有 `media` 页；`spotlight` 页追加到旧 `images` 图集。
+  - `Convert`：普通文字页转成 `media`，保留标题类字段，把卡片/面板等收成最多 4 条要点，`dropped` 列出丢弃的结构；
+    `cover` / `overview` / `closing` / `chart_focus` 不允许转换。
+  - `NewPageAfter`：在目标页后插一张 `media` 页，原页不动。
+  - 单页最多 6 张；同页按引用去重；>6 张应拆页。
+- `media` 版式（`crates/slide-typst/typst/layouts/media.typ`）：`media_layout` 取
+  `auto | right | left | top | bottom | gallery | feature`；图片区按张数构图（1 张 hero、2 张双列、
+  3 张左一右二、4 张 2×2、5–6 张 3×2），每格 `contain` + 图注。
+  `auto`：无要点 → `gallery`；1–4 张 → `right`；5 张以上 → `feature`。
+- 超宽比例（32:9 / 48:9）图片区一律**一行等高铺开**（`media-grid` 的 `wide` 分支）：页面很矮，
+  「主图 + 缩略条」会把主图压成细条、3×2 也让每格太小。
+- `media` **不在 `LAYOUT_RULES`**：它只由编辑器插入，生成器永远不选它。`SlideKind::ALL` 有它，
+  所以 `editor_schema`、`blueprints` 序列化、`slide-typst` 的 `TEMPLATES` / `SUPPORTED_KINDS` 都必须登记。
+- 「转换本页」是有损的：只保留标题类字段与最多 4 条要点，其余结构写进 `MediaAttachReport.dropped`；
+  选择框里必须先写明会丢什么。封面 / 目录 / 结尾 / 图表页不能转换（只能「在下一页新建」）；
+  旧 `spotlight` 页可以转（`image` / `images` 迁进 `media_items`）。
+- 图片目前一律 `object-contain`（保比例、留白），`SlideBlueprint` 没有裁剪/画框字段；每张图的 `fit`（contain / cover）
+  是 P2。导入素材时 `services/media.rs` 用 `image_size::image_dimensions` 读文件头写 `media_assets.width/height`；
+  `.keynn` 导出/导入携带宽高。
+- 单页重试：目标页已有 `media_items` 时 `plan_page_retry` 直接拒绝（重试会丢图）；牌组页数变了也拒绝，
+  提示整副重新生成或先还原页数。整副重新生成会替换牌组，手动素材丢失（P2 再研究保留），所以
+  「开始 AI 生成 / 重新生成全部」在牌组有素材时先弹确认（`media_placement::media_count`），这条不能省。
+- 旧 `spotlight` 的 `image` / `images` 原样保留、原样渲染；把 spotlight 转成 `media` 时，两者迁入 `media_items`。
+- 素材库删除不会自动改牌组：导出/预览会显示缺图占位并报告，避免静默改用户内容。
 
 ## 幻灯片字号体系（`type-sizes` / `--type-scale`）
 
@@ -404,7 +423,7 @@ caption 只说图片「是什么」，说不出它「该放哪」。所以 `gene
 独立的 workspace crate，由 `crates/huanshu-core/src/services/export.rs` 接入应用，界面在 `apps/huanshu-native/src/export.rs` 显示进度与结果（见下方「应用接入」）。它在进程内嵌入 Typst 编译器，把 `SlideBlueprint`
 JSON 直接排版成矢量 PDF，不依赖浏览器和 typst CLI。它也是**唯一的幻灯片渲染器**（屏幕上的缩略图、演示、编辑器预览都是它
 光栅化的 PNG，见下方「Typst 缩略图」），Vue 模板已于 2026-10 删除。原先它是 Vue 模板之外的另一套
-版式实现。18 个模板（`SUPPORTED_KINDS`）与全部 6 个主题（`SUPPORTED_THEMES`：便签·稿纸、终端·纸/墨、报刊·钴蓝、暗·琥珀/星图）都已移植；
+版式实现。19 个模板（`SUPPORTED_KINDS`）与全部 6 个主题（`SUPPORTED_THEMES`：便签·稿纸、终端·纸/墨、报刊·钴蓝、暗·琥珀/星图）都已移植；
 未知主题 id 回落到便签（`main.typ` 的 `themes` 表兜底，`services/export.rs` 会把回落记进导出报告）。以后新增的模板在移植前
 会渲染成「Typst 版式尚未实现」占位页，不会丢页，导出结果弹窗会列出这些页。
 
@@ -418,7 +437,7 @@ JSON 直接排版成矢量 PDF，不依赖浏览器和 typst CLI。它也是**�
   编译前每张图都会按文件头识别格式，并用与 Typst 相同的解码器完整解码一遍：**一张坏图本来会让整份导出失败**。
   BMP 转成 PNG（Typst 不支持 BMP，素材库支持）；SVG 用 usvg 校验。引用缺失、远程 URL、坏文件都记进
   `missing_assets`（页号 + 原因），模板显示带引用名的占位图。Typst 只看到按序号命名的虚拟路径和像素尺寸，
-  看不到引用字符串本身。只有会显示图片的模板（`assets.rs` 的 `IMAGE_KINDS`，目前只有 `spotlight`）才解析图片：
+  看不到引用字符串本身。只有会显示图片的模板（`assets.rs` 的 `IMAGE_KINDS`：`spotlight`、`media`）才解析图片：
   蓝图在切换 kind 时会保留 `image` 字段，若对所有页面都解析，会白白读盘解码，还会误报缺图。
 - `spotlight` 与屏幕版的有意差异：`images` 在屏幕上是轮播，PDF 里改为平铺（最多 6 张，超出的显示 `+N`）；
   位图不会放大到超过原始像素尺寸（与 `object-contain max-w-full max-h-full` 一致），SVG 可以自由缩放；
@@ -627,6 +646,42 @@ cargo run -p slide-typst --example render_fixture -- --png
 - 内容缩到 `fit-min` 仍放不下时，`Thumbnail.overflow` 为真，编辑器在预览下方提示「超出部分被裁切」。
 
 ## 多比例幻灯片支持 (16:9 / 32:9 / 48:9)
+
+### 32:9 / 48:9 的内容密度与宽屏组合（2026-11）
+
+宽屏页保持 16:9 的页面高度、把宽度翻倍 / 三倍。原来「16:9 的版式直接拉宽」会让页面又空又稀：
+三张卡片横在一行、正文两行、上下各留一大片空白。现在的做法分三层：
+
+**1. 生成侧要多写内容**（`generator/slides.rs` 的 `canvas_rules(aspect)`，作为提示词里的
+`Canvas:` 一条）：32:9 要求 4-6 张卡片 / 4-6 个要点 / 4-6 步 / 3-5 阶段等，每条正文 2-3 句
+（约 60-110 个汉字、引用原文的事实与数字，**不许以省略号结尾**）；48:9 再高一档。
+`planning.rs` 的 enrich 也按比例放宽 `key_points`（16:9 1-6 / 32:9 3-8 / 48:9 4-10）。
+数量上限必须同步放宽，否则模型写了也会被截掉：`normalize.rs` 与 `validate.rs` 都用
+`AspectRatio::wide_factor()` / `card_limit()` / `sequence_limit()`（卡片类 ×1/2/3，
+步骤/阶段/时间线每多一块 16:9 只 +2）。**改一处上限就要改另一处**（有单测
+`wide_pages_keep_more_cards` / `wide_sequences_grow_by_two_slots` 与
+`wide_canvases_ask_for_more_content_than_they_allow` 守住）。
+
+**2. 版式侧把标题挪成左栏**（`lib/components.typ::content-page` 的 `lead: true`）：32:9 / 48:9 下
+标题、章节号、副标题进左侧 28%（48:9 为 22%）一栏，正文拿到剩余宽度与整页高度——一页读起来像
+两个 16:9 面板并排。`media` 版式自己已经分文字/图片两栏，传 `lead: false`。窄标题在左栏里用
+`fit-height` 缩，不会溢出。`main.typ` 另给宽屏乘一个字号系数（32:9 ×1.12、48:9 ×1.2，
+`wide-type-boost`），稀疏页的字才不会显得小。
+
+**3. 每个版式的宽屏构图**（`layouts/*.typ`，都只看 `aspect-of(ctx)`，不看页面字段）：
+
+- `section_intro`：右侧不再是一行 3-4 张高卡片，而是整宽的「章节议程」行（`row-card`，
+  6 张以上分两列），行高平分整页。
+- `center_grid`：左侧 hero（badge / 标题 / 强调行 / footer），右侧磁贴 2×2（5 张以上 3 列）；
+  16:9 仍是原来的居中一列。
+- `feature_grid` / `outcome_grid`：卡片超过 3 张时换行成 3 列（48:9 为 4 列），2 行铺满高度。
+- `split_layers`：右侧层级条改成等高卡片（`right-content-spread`），按整页高度平分。
+- `step_flow`：宽屏且 ≥4 步时改用竖向流程（节点列 + 整宽卡片），一行卡片会只剩中间一条。
+- `media`：超宽时图片区一律一行等高铺开（见「素材库图片与按页插入」）。
+
+**验收基准**：用户真实 32:9 牌组（`%LOCALAPPDATA%\auto-slidev-studio`）只读复制到
+`target/real-copy-home`，用 `render_fixture --aspect ratio_32x9 --theme dark-yellow` 逐页目检；
+`target/verify/deck-3.json` 是它的牌组快照。**绝不在真实数据目录里跑验证。**
 
 ### 功能说明
 - 支持 16:9（标准）、32:9（超宽）、48:9（全景）三种幻灯片比例

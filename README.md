@@ -32,16 +32,16 @@ cargo run -p huanshu-native --release
 ## 功能特点
 
 - **三步生成**：素材准备 → AI 生成 → 编辑完善
-- **智能布局**：AI 为每页给出 2–3 个版式候选，再由全局分配器均衡整副牌组（18 种版式）
-- **多比例支持**：16:9 标准、32:9 超宽、48:9 全景
+- **智能布局**：AI 为每页给出 2–3 个版式候选，再由全局分配器均衡整副牌组（19 种版式）
+- **多比例支持**：16:9 标准、32:9 超宽、48:9 全景；宽屏页会要求更多内容，并把标题挪成左栏、正文用双栏组合填满画布
 - **并发生成**：多页并行处理，实时跟踪每页状态；单页可单独重试
 - **本地运行**：基于 LM Studio 或任意 OpenAI 兼容服务（可走 SOCKS5 代理），完全离线可用
 - **实时预览**：生成过程实时展示，进度一目了然
 - **一个渲染器**：屏幕上的幻灯片、编辑器预览和 PDF 都是同一份 Typst 排版结果，屏幕上看到的就是导出的
-- **原生 PDF 导出**：内嵌 Typst 直接把蓝图排版成矢量 PDF（18 种模板 × 6 套主题），不需要浏览器或外部 CLI；导出结果会列出占位页、被裁切的页与缺失的图片
+- **原生 PDF 导出**：内嵌 Typst 直接把蓝图排版成矢量 PDF（19 种模板 × 6 套主题），不需要浏览器或外部 CLI；导出结果会列出占位页、被裁切的页与缺失的图片
 - **原生界面**：整个应用就是这一个 Rust 程序（`apps/huanshu-native`，GPUI 绘制），无需浏览器与 WebView2
 - **主题与图表**：6 套主题（便签·稿纸、终端·纸、终端·墨、报刊·钴蓝、暗·琥珀、暗·星图）；`chart` 围栏块生成数据图表页（折线 / 柱状 / 环形 / 分组柱状 / 堆叠面积），`$...$` / `$$...$$` 数学公式同样由 Typst 排版
-- **图文配对**：素材库图片连同文稿大纲交给多模态模型，判断每张图该放在哪一页、起什么作用
+- **按页插图**：生成后在第三步把素材库图片插入指定页；图文版式支持文左图右 / 图左文右 / 文上图下 / 图上文下 / 纯图 / 主图+缩略，图片区按 1 / 2 / 3 / 4 张分别构图，也可拆成「一张一页」
 - **加密导出**：AES-256-GCM 加密的项目文件导出与导入
 
 ## 界面截图
@@ -151,8 +151,8 @@ Markdown 文档
          │
          ▼
 ┌─────────────────┐
-│  分页 + 配图     │  planning::derive_page_plans   按标题层级分页（不调 LLM）
-│  page plans     │  media_match                   多模态模型：每张素材图该放哪一页
+│  分页            │  planning::derive_page_plans   按标题层级分页（不调 LLM）
+│  page plans     │  图片不参与生成；生成后在第三步按页插入
 └────────┬────────┘
          │
          ▼
@@ -268,7 +268,7 @@ Markdown 正文中可以用 ` ```chart ` 围栏块直接携带图表数据，归
 }
 ```
 
-### 18 种幻灯片模板
+### 19 种幻灯片模板
 
 | 模板 | 用途 | 关键字段 |
 |------|------|---------|
@@ -278,6 +278,7 @@ Markdown 正文中可以用 ` ```chart ` 围栏块直接携带图表数据，归
 | `SectionIntro` | 章节预览 | cards |
 | `FeatureGrid` | 特性网格 | cards (3+ 项) |
 | `Spotlight` | 焦点展示 | image, panels, label |
+| `Media` | 图文（手动插图） | points, media_items, media_layout |
 | `SplitLayers` | 分层架构 | left_items, layers |
 | `SectionList` | 有序列表 | list_items |
 | `FocusExample` | 论点+案例 | points, example_title, example_body |
@@ -353,7 +354,6 @@ huanshu/
 │   │       │   ├── slides.rs       #   逐页候选与内容生成流水线
 │   │       │   ├── layout_rules.rs #   版式适用条件表（唯一的模板白名单来源）
 │   │       │   ├── layout_scoring.rs #  LLM 失败时的确定性兜底打分
-│   │       │   ├── media_match.rs  #   图文配对（多模态）
 │   │       │   └── normalize.rs    #   规范化、默认值修复
 │   │       ├── services/         # services::generation / projects / storage / export …
 │   │       ├── editor_schema.rs  # 编辑器版式表与表单定义（前端读它）
@@ -363,11 +363,11 @@ huanshu/
 │   │       ├── crypto.rs         # AES-256-GCM + Argon2id
 │   │       ├── input.rs          # Markdown 解析
 │   │       ├── lmstudio.rs       # OpenAI 兼容模型服务
-│   │       └── types.rs          # 类型定义与 18 种版式
+│   │       └── types.rs          # 类型定义与 19 种版式
 │   └── slide-typst/              # Typst 渲染器（进程内嵌编译器）
 │       ├── src/                  #   lib.rs / assets.rs / icons.rs / math.rs
 │       └── typst/                #   main.typ、lib/{base,components,chart}.typ
-│           ├── layouts/          #     18 个版式，一个文件一个
+│           ├── layouts/          #     19 个版式，一个文件一个
 │           └── themes/           #     6 套主题 token 与页面背景
 ├── apps/
 │   └── huanshu-native/           # 界面（Rust + GPUI Kit），唯一的可执行程序
