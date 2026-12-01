@@ -51,173 +51,122 @@ pub fn migrate(slide: &Value) -> Value {
         return slide.clone();
     }
     let kind = slide.get("kind").and_then(Value::as_str).unwrap_or("");
-    match kind {
-        "cover" => with_page(slide, "cover", vec![]),
-        "closing" => with_page(slide, "closing", vec![]),
-        "overview" => with_page(
-            slide,
-            "overview",
-            vec![cards(
-                "main",
-                "agenda",
-                arr(slide, "overview_items"),
-            )],
+    if is_preset_layout(kind) {
+        return migrate_preset(slide, kind);
+    }
+    // Unknown legacy kind: keep the page and its prose rather than dropping
+    // it. This mirrors `de_slide_kind` (unknown kind -> cover) but keeps the
+    // body, which the cover fallback would lose.
+    let items = if arr(slide, "points").as_array().is_some_and(|a| !a.is_empty()) {
+        arr(slide, "points")
+    } else {
+        arr(slide, "key_points")
+    };
+    with_page(slide, "full", vec![list("main", "bullets", items)])
+}
+
+/// Build a preset page from [`crate::layout_map::preset_elements`].
+///
+/// The map owns *what* the layout reads (slot, type, variant, source field);
+/// [`build_preset_element`] only moves payloads out of the v1 flat fields.
+fn migrate_preset(slide: &Value, layout: &str) -> Value {
+    let elements = crate::layout_map::preset_elements(layout)
+        .iter()
+        .filter(|spec| spec.required || !source_is_empty(slide, spec.source))
+        .map(|spec| build_preset_element(layout, spec, slide))
+        .collect();
+    with_page(slide, layout, elements)
+}
+
+fn source_is_empty(slide: &Value, source: &str) -> bool {
+    match slide.get(source) {
+        None | Some(Value::Null) => true,
+        Some(Value::Array(items)) => items.is_empty(),
+        Some(Value::Object(map)) => map.is_empty(),
+        _ => false,
+    }
+}
+
+fn build_preset_element(
+    layout: &str,
+    spec: &crate::layout_map::PresetElement,
+    slide: &Value,
+) -> Value {
+    match spec.kind {
+        "cards" => cards(spec.slot, spec.variant.unwrap_or("grid"), arr(slide, spec.source)),
+        "list" => list(spec.slot, spec.variant.unwrap_or("bullets"), arr(slide, spec.source)),
+        "timeline" => element("timeline", spec.slot, json!({ "events": arr(slide, spec.source) })),
+        "steps" => element(
+            "steps",
+            spec.slot,
+            json!({
+                "direction": slide.get("direction").cloned().unwrap_or(json!("horizontal")),
+                "steps": arr(slide, spec.source),
+            }),
         ),
-        "section_intro" => with_page(
-            slide,
-            "section_intro",
-            vec![cards("main", "agenda", arr(slide, "cards"))],
+        "phases" => element("phases", spec.slot, json!({ "phases": arr(slide, spec.source) })),
+        "compare" => element("compare", spec.slot, compare_payload(slide.get(spec.source))),
+        "swot" => element("swot", spec.slot, swot_payload(slide.get(spec.source))),
+        "stats" => element("stats", spec.slot, json!({ "stats": arr(slide, spec.source) })),
+        "chart" => element(
+            "chart",
+            spec.slot,
+            json!({ "chart": slide.get(spec.source).cloned().unwrap_or(Value::Null) }),
         ),
-        "feature_grid" => with_page(
-            slide,
-            "feature_grid",
-            vec![cards("main", "grid", arr(slide, "cards"))],
+        "table" => element(
+            "table",
+            spec.slot,
+            json!({ "table": slide.get(spec.source).cloned().unwrap_or(Value::Null) }),
         ),
-        "outcome_grid" => with_page(
-            slide,
-            "outcome_grid",
-            vec![cards("main", "outcome", arr(slide, "cards"))],
+        "example" => element(
+            "example",
+            spec.slot,
+            json!({
+                "title": slide.get("example_title").cloned().unwrap_or(Value::Null),
+                "body": slide.get("example_body").cloned().unwrap_or(Value::Null),
+                "ranking_title": slide.get("ranking_title").cloned().unwrap_or(Value::Null),
+                "ranking": arr(slide, spec.source),
+            }),
         ),
-        "issue_stack" => with_page(
-            slide,
-            "issue_stack",
-            vec![cards("main", "stack", arr(slide, "cards"))],
+        "layers" => element(
+            "layers",
+            spec.slot,
+            json!({
+                "title": slide.get("layers_title").cloned().unwrap_or(Value::Null),
+                "layers": arr(slide, spec.source),
+            }),
         ),
-        "section_list" => with_page(
-            slide,
-            "section_list",
-            vec![list("main", "numbered", arr(slide, "list_items"))],
+        "panels" => element(
+            "panels",
+            spec.slot,
+            json!({
+                "panels": arr(slide, spec.source),
+                "side_width": slide.get("side_width").cloned().unwrap_or(Value::Null),
+            }),
         ),
-        "center_grid" => with_page(
-            slide,
-            "center_grid",
-            vec![cards("main", "icon", arr(slide, "center_items"))],
-        ),
-        "timeline" => with_page(
-            slide,
-            "timeline",
-            vec![element(
-                "timeline",
-                "main",
-                json!({ "events": arr(slide, "timeline_events") }),
-            )],
-        ),
-        "step_flow" => with_page(
-            slide,
-            "step_flow",
-            vec![element(
-                "steps",
-                "main",
-                json!({
-                    "direction": slide.get("direction").cloned().unwrap_or(json!("horizontal")),
-                    "steps": arr(slide, "steps"),
-                }),
-            )],
-        ),
-        "process" => with_page(
-            slide,
-            "process",
-            vec![element("phases", "main", json!({ "phases": arr(slide, "phases") }))],
-        ),
-        "compare" => with_page(
-            slide,
-            "compare",
-            vec![element(
-                "compare",
-                "main",
-                compare_payload(slide.get("compare_data")),
-            )],
-        ),
-        "swot" => with_page(
-            slide,
-            "swot",
-            vec![element("swot", "main", swot_payload(slide.get("swot_data")))],
-        ),
-        "stat_board" => with_page(
-            slide,
-            "stat_board",
-            vec![element("stats", "main", json!({ "stats": arr(slide, "stats") }))],
-        ),
-        "chart_focus" => with_page(
-            slide,
-            "chart_focus",
-            vec![
-                list("side", "bullets", arr(slide, "points")),
-                element(
-                    "chart",
-                    "main",
-                    json!({ "chart": slide.get("chart").cloned().unwrap_or(Value::Null) }),
-                ),
-            ],
-        ),
-        "focus_example" => with_page(
-            slide,
-            "focus_example",
-            vec![
-                list("side", "bullets", arr(slide, "points")),
-                element(
-                    "example",
-                    "main",
-                    json!({
-                        "title": slide.get("example_title").cloned().unwrap_or(Value::Null),
-                        "body": slide.get("example_body").cloned().unwrap_or(Value::Null),
-                        "ranking_title": slide.get("ranking_title").cloned().unwrap_or(Value::Null),
-                        "ranking": arr(slide, "ranking"),
-                    }),
-                ),
-            ],
-        ),
-        "split_layers" => with_page(
-            slide,
-            "split_layers",
-            vec![
-                list("side", "numbered", arr(slide, "left_items")),
-                element(
-                    "layers",
-                    "main",
-                    json!({
-                        "title": slide.get("layers_title").cloned().unwrap_or(Value::Null),
-                        "layers": arr(slide, "layers"),
-                    }),
-                ),
-            ],
-        ),
-        "spotlight" => {
-            let mut media = json!({
+        // Spotlight treats its media element as an image carousel (legacy
+        // `images`), while the media layout reads `media_items` + `layout`.
+        "media" if layout == "spotlight" => element(
+            "media",
+            spec.slot,
+            json!({
                 "media_items": arr(slide, "images"),
                 "images": arr(slide, "images"),
                 "image": slide.get("image").cloned().unwrap_or(Value::Null),
                 "placeholder": slide.get("placeholder").cloned().unwrap_or(Value::Null),
-            });
-            media["layout"] = json!("left");
-            with_page(
-                slide,
-                "spotlight",
-                vec![
-                    element("media", "main", media),
-                    element(
-                        "panels",
-                        "side",
-                        json!({
-                            "panels": arr(slide, "panels"),
-                            "side_width": slide.get("side_width").cloned().unwrap_or(Value::Null),
-                        }),
-                    ),
-                ],
-            )
-        }
-        "media" => media_page(slide),
-        // Unknown legacy kind: keep the page and its prose rather than dropping
-        // it. This mirrors `de_slide_kind` (unknown kind -> cover) but keeps the
-        // body, which the cover fallback would lose.
-        _ => {
-            let items = if arr(slide, "points").as_array().is_some_and(|a| !a.is_empty()) {
-                arr(slide, "points")
-            } else {
-                arr(slide, "key_points")
-            };
-            with_page(slide, "full", vec![list("main", "bullets", items)])
-        }
+                "layout": "left",
+            }),
+        ),
+        "media" => element(
+            "media",
+            spec.slot,
+            json!({
+                "media_items": arr(slide, "media_items"),
+                "layout": slide.get("media_layout").cloned().unwrap_or(json!("auto")),
+                "placeholder": slide.get("placeholder").cloned().unwrap_or(Value::Null),
+            }),
+        ),
+        _ => element(spec.kind, spec.slot, json!({})),
     }
 }
 
@@ -333,6 +282,34 @@ pub fn problems(slide: &Value) -> Vec<String> {
                     "{path}.type 与 elements[{first}] 重复：{layout} 每种元素只能有一个"
                 ));
             }
+            let slot = element.get("slot").and_then(Value::as_str).unwrap_or("main");
+            let specs = crate::layout_map::preset_elements(layout);
+            if let Some(spec) = specs.iter().find(|spec| spec.kind == kind && spec.slot == slot) {
+                // Presets force the variant in Typst; a mismatched payload also
+                // makes `to_legacy` (which looks elements up by variant) lose
+                // the content, so require the mapped variant.
+                if let (Some(expected), actual) = (
+                    spec.variant,
+                    element.get("variant").and_then(Value::as_str),
+                ) {
+                    if actual != Some(expected) {
+                        errors.push(format!(
+                            "{path}.variant 应为 {expected}：{layout} 固定该变体"
+                        ));
+                    }
+                }
+            } else if let Some(spec) = specs.iter().find(|spec| spec.kind == kind) {
+                errors.push(format!(
+                    "{path}.slot 不适用于 {layout}：{slot}（{kind} 应放在 {}）",
+                    spec.slot
+                ));
+            } else {
+                errors.push(format!(
+                    "{path}.type 不适用于 {layout}：{kind}（该版式不读取此元素）"
+                ));
+            }
+            element_problems(kind, element, &path, &mut errors);
+            continue;
         }
         let slot = element.get("slot").and_then(Value::as_str).unwrap_or("main");
         if !slots.contains(&slot) {
@@ -351,35 +328,17 @@ pub fn problems(slide: &Value) -> Vec<String> {
 
 const ELEMENT_TYPES: &[&str] = &[
     "stats", "chart", "media", "cards", "list", "timeline", "steps", "phases", "compare", "swot",
-    "layers", "panels", "example",
+    "layers", "panels", "example", "table",
 ];
 
 /// The 20 legacy compositions. A v2 page with one of these ids renders through
 /// the matching legacy layout (one adapter reconstructs its flat fields), so
 /// old decks keep their exact geometry while new pages can use the generic
 /// `full` / `split` / `stack` / `grid` frames.
-pub const PRESET_LAYOUTS: &[&str] = &[
-    "cover",
-    "closing",
-    "overview",
-    "section_intro",
-    "feature_grid",
-    "outcome_grid",
-    "issue_stack",
-    "section_list",
-    "center_grid",
-    "timeline",
-    "step_flow",
-    "process",
-    "compare",
-    "swot",
-    "stat_board",
-    "chart_focus",
-    "focus_example",
-    "split_layers",
-    "spotlight",
-    "media",
-];
+///
+/// The list lives next to the element map in [`crate::layout_map`]; this is a
+/// re-export so the public `slide_v2::PRESET_LAYOUTS` path keeps working.
+pub use crate::layout_map::PRESET_LAYOUTS;
 
 pub fn is_preset_layout(layout: &str) -> bool {
     PRESET_LAYOUTS.contains(&layout)
@@ -490,6 +449,11 @@ pub fn default_element(kind: &str, slot: &str) -> Value {
             "data": [{"x": "A", "y": 10}, {"x": "B", "y": 20}],
             "encoding": {"x": "x", "y": "y"}, "source": "user_input"
         }}),
+        "table" => json!({"type": "table", "slot": slot, "table": {
+            "columns": ["列一", "列二"],
+            "rows": [["A", "1"], ["B", "2"]],
+            "align": ["left", "right"]
+        }}),
         "cards" => json!({"type": "cards", "slot": slot, "variant": "grid", "cards": [
             {"title": "卡片标题", "body": "一句话说明", "tone": "blue"}
         ]}),
@@ -543,6 +507,7 @@ fn element_problems(kind: &str, element: &Value, path: &str, errors: &mut Vec<St
         "panels" => ("panels", "面板"),
         "media" => ("media_items", "图片"),
         "chart" => ("chart", "图表"),
+        "table" => ("table", "表格"),
         "compare" => ("left", "左侧"),
         "swot" => ("quadrants", "象限"),
         "example" => ("ranking", "排名"),
@@ -551,6 +516,33 @@ fn element_problems(kind: &str, element: &Value, path: &str, errors: &mut Vec<St
     if kind == "chart" {
         if element.get(key).is_none_or(Value::is_null) {
             errors.push(format!("{path}.chart 不能为空"));
+        }
+    } else if kind == "table" {
+        let Some(table) = element.get("table").filter(|value| value.is_object()) else {
+            errors.push(format!("{path}.table 不能为空"));
+            return;
+        };
+        let columns = table
+            .get("columns")
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len);
+        let rows = table
+            .get("rows")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if columns == 0 {
+            errors.push(format!("{path}.table.columns 不能为空"));
+        }
+        if rows.is_empty() {
+            errors.push(format!("{path}.table.rows 不能为空"));
+        }
+        for (index, row) in rows.iter().enumerate() {
+            if row.as_array().map_or(0, Vec::len) != columns {
+                errors.push(format!(
+                    "{path}.table.rows[{index}] 的单元格数与 columns 不一致"
+                ));
+            }
         }
     } else if kind == "compare" {
         if !object("left") || !object("right") {
@@ -639,6 +631,13 @@ fn preset_fields(layout: &str, elements: &[Value]) -> Value {
             "points": arr_of(find_type(elements, "list"), "items"),
             "chart": find_type(elements, "chart")
                 .and_then(|e| e.get("chart"))
+                .cloned()
+                .unwrap_or(Value::Null),
+        }),
+        "table_focus" => json!({
+            "points": arr_of(find_type(elements, "list"), "items"),
+            "table": find_type(elements, "table")
+                .and_then(|e| e.get("table"))
                 .cloned()
                 .unwrap_or(Value::Null),
         }),
@@ -742,6 +741,12 @@ fn legacy_full(elements: &[Value]) -> (&'static str, Value) {
     if let Some(stats) = find_type(elements, "stats") {
         return ("stat_board", json!({ "stats": stats.get("stats").cloned().unwrap_or(json!([])) }));
     }
+    if let Some(table) = find_type(elements, "table") {
+        return ("table_focus", json!({
+            "points": arr_of(find_type(elements, "list"), "items"),
+            "table": table.get("table").cloned().unwrap_or(Value::Null),
+        }));
+    }
     if let Some(media) = find_type(elements, "media") {
         return ("media", json!({
             "media_layout": "gallery",
@@ -757,6 +762,12 @@ fn legacy_split(elements: &[Value]) -> (&'static str, Value) {
         return ("chart_focus", json!({
             "points": arr_of(find_type(elements, "list"), "items"),
             "chart": chart.get("chart").cloned().unwrap_or(Value::Null),
+        }));
+    }
+    if let Some(table) = find_type(elements, "table") {
+        return ("table_focus", json!({
+            "points": arr_of(find_type(elements, "list"), "items"),
+            "table": table.get("table").cloned().unwrap_or(Value::Null),
         }));
     }
     if let Some(example) = find_type(elements, "example") {
@@ -794,25 +805,6 @@ fn legacy_split(elements: &[Value]) -> (&'static str, Value) {
         }));
     }
     ("feature_grid", json!({ "cards": [] }))
-}
-
-/// `media` page: the frame depends on where the text column sits.
-fn media_page(slide: &Value) -> Value {
-    let requested = slide
-        .get("media_layout")
-        .and_then(Value::as_str)
-        .unwrap_or("auto");
-    let points = arr(slide, "points");
-    let media = json!({
-        "media_items": arr(slide, "media_items"),
-        "layout": requested,
-        "placeholder": slide.get("placeholder").cloned().unwrap_or(Value::Null),
-    });
-    let mut elements = vec![element("media", "main", media)];
-    if points.as_array().is_some_and(|a| !a.is_empty()) {
-        elements.push(list("side", "bullets", points));
-    }
-    with_page(slide, "media", elements)
 }
 
 fn media_payload(elements: &[Value], default_slot: &str) -> (&'static str, Value) {
@@ -989,7 +981,7 @@ mod tests {
         ];
         const ELEMENTS: &[&str] = &[
             "stats", "chart", "media", "cards", "list", "timeline", "steps", "phases", "compare",
-            "swot", "layers", "panels", "example",
+            "swot", "layers", "panels", "example", "table",
         ];
         for slide in fixture() {
             let v2 = migrate(&slide);
@@ -1105,6 +1097,73 @@ mod tests {
             "{:?}",
             problems(&page)
         );
+    }
+
+    #[test]
+    fn preset_layouts_reject_elements_the_layout_does_not_read() {
+        // `feature_grid` only reads `cards`; a timeline would be projected into
+        // a flat field nobody consumes and vanish. The map must reject it.
+        let page = json!({
+            "layout": "feature_grid",
+            "title": "混进来的时间线",
+            "elements": [
+                {"type": "timeline", "slot": "main", "events": [{"title": "一"}]}
+            ]
+        });
+        assert!(
+            problems(&page)
+                .iter()
+                .any(|error| error.contains("不读取此元素")),
+            "{:?}",
+            problems(&page)
+        );
+    }
+
+    #[test]
+    fn preset_layouts_pin_slots_and_variants() {
+        let wrong_slot = json!({
+            "layout": "feature_grid",
+            "title": "卡片跑到侧栏",
+            "elements": [{"type": "cards", "slot": "side", "variant": "grid", "cards": []}]
+        });
+        assert!(
+            problems(&wrong_slot)
+                .iter()
+                .any(|error| error.contains("应放在 main")),
+            "{:?}",
+            problems(&wrong_slot)
+        );
+
+        let wrong_variant = json!({
+            "layout": "feature_grid",
+            "title": "变体不对",
+            "elements": [{"type": "cards", "slot": "main", "variant": "outcome", "cards": []}]
+        });
+        assert!(
+            problems(&wrong_variant)
+                .iter()
+                .any(|error| error.contains("variant 应为 grid")),
+            "{:?}",
+            problems(&wrong_variant)
+        );
+    }
+
+    #[test]
+    fn preset_element_map_covers_every_preset_and_no_generic_frame() {
+        for layout in PRESET_LAYOUTS {
+            let specs = crate::layout_map::preset_elements(layout);
+            if matches!(*layout, "cover" | "closing") {
+                assert!(specs.is_empty(), "{layout}");
+            } else {
+                assert!(!specs.is_empty(), "{layout}");
+            }
+        }
+        for frame in ["full", "split", "stack", "grid"] {
+            assert!(
+                crate::layout_map::preset_elements(frame).is_empty(),
+                "{frame} is a generic frame, not a preset"
+            );
+        }
     }
 
     #[test]

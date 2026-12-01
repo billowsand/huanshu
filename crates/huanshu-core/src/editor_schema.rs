@@ -1127,6 +1127,50 @@ pub fn editor_schema() -> EditorSchema {
                     "footer": json!("示例数据，仅用于版式预览；真实数据请在文档中以 ```chart 围栏块提供。"),
                 }),
             },
+            KindEntry {
+                kind: "table_focus".to_string(),
+                label: "表格页".to_string(),
+                icon: "i-carbon:table".to_string(),
+                desc: "要点解读 + 数据表格（数据来自 GFM 管道表）".to_string(),
+                fields: [
+                    "kind", "section", "title", "subtitle", "points", "table", "footer", "takeaway",
+                ]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+                defaults: json!({
+                    "section": json!("14"),
+                    "title": json!("关键数据对比"),
+                    "subtitle": json!("数据来自文档中的 GFM 管道表，正文负责解读而非复述。"),
+                    "points": json!([
+                        json!({
+                            "title": json!("关键差异"),
+                            "body": json!("指出表中差距最大的两项并解释原因。"),
+                        }),
+                        json!({
+                            "title": json!("趋势判断"),
+                            "body": json!("说明各列随行变化的整体走向。"),
+                        }),
+                        json!({
+                            "title": json!("行动建议"),
+                            "body": json!("基于表格给出可执行的下一步建议。"),
+                        }),
+                    ]),
+                    "table": json!({
+                        "title": json!("季度交付量（示例）"),
+                        "columns": json!(["季度", "交付量", "同比"]),
+                        "rows": json!([
+                            json!(["Q1", "12", "+8%"]),
+                            json!(["Q2", "19", "+58%"]),
+                            json!(["Q3", "27", "+42%"]),
+                            json!(["Q4", "34", "+26%"]),
+                        ]),
+                        "align": json!(["left", "right", "right"]),
+                        "source_note": json!("示例数据"),
+                    }),
+                    "footer": json!("示例数据，仅用于版式预览；真实数据请在文档中以 GFM 管道表提供。"),
+                }),
+            },
         ],
         simple_fields: simple_fields(),
         list_sections: vec![
@@ -2147,6 +2191,41 @@ pub fn editor_schema() -> EditorSchema {
                 }],
             ),
             (
+                "table_focus".to_string(),
+                vec![ListSectionDef {
+                    key: "points".to_string(),
+                    label: "解读要点".to_string(),
+                    empty_text: "还没有解读要点".to_string(),
+                    new_item: json!({
+                        "title": json!(""),
+                        "body": json!(""),
+                    }),
+                    fields: vec![
+                        EditorField {
+                            key: "title".to_string(),
+                            label: "标题".to_string(),
+                            field_type: "text".to_string(),
+                            placeholder: Some("关键差异".to_string()),
+                            rows: None,
+                            options: None,
+                        },
+                        EditorField {
+                            key: "body".to_string(),
+                            label: "说明".to_string(),
+                            field_type: "textarea".to_string(),
+                            placeholder: Some("一句解读".to_string()),
+                            rows: Some(2),
+                            options: None,
+                        },
+                    ],
+                    string_lists: vec![],
+                    nested_lists: vec![],
+                    icon_query_keys: Some(
+                        ["title", "body"].iter().map(|s| s.to_string()).collect(),
+                    ),
+                }],
+            ),
+            (
                 "media".to_string(),
                 vec![
                     ListSectionDef {
@@ -2481,6 +2560,23 @@ pub fn editor_schema() -> EditorSchema {
                     fields: vec![EditorField {
                         key: "title".to_string(),
                         label: "图表标题".to_string(),
+                        field_type: "text".to_string(),
+                        placeholder: Some("季度交付量".to_string()),
+                        rows: None,
+                        options: None,
+                    }],
+                    string_lists: vec![],
+                    list_sections: vec![],
+                }],
+            ),
+            (
+                "table_focus".to_string(),
+                vec![ObjectSectionDef {
+                    key: "table".to_string(),
+                    label: "表格设置".to_string(),
+                    fields: vec![EditorField {
+                        key: "title".to_string(),
+                        label: "表格标题".to_string(),
                         field_type: "text".to_string(),
                         placeholder: Some("季度交付量".to_string()),
                         rows: None,

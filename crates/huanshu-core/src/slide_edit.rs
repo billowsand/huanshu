@@ -466,5 +466,10 @@ pub fn semantic_errors(schema: &EditorSchema, value: &Value) -> Vec<String> {
     {
         errors.push("chart_focus 页缺少 chart（图表数据）".to_string());
     }
+    if value.get("kind").and_then(Value::as_str) == Some("table_focus")
+        && value.get("table").map_or(true, Value::is_null)
+    {
+        errors.push("table_focus 页缺少 table（表格数据）".to_string());
+    }
     errors
 }

@@ -15,6 +15,7 @@
 #import "../elements/steps.typ" as steps
 #import "../elements/example.typ" as example
 #import "../elements/chart.typ" as chart
+#import "../elements/table.typ" as table
 #import "../elements/stats.typ" as stats
 #import "../elements/layers.typ" as layers
 #import "../elements/panels.typ" as panels
@@ -30,6 +31,7 @@
   steps: steps.render,
   example: example.render,
   chart: chart.render,
+  table: table.render,
   stats: stats.render,
   layers: layers.render,
   panels: panels.render,

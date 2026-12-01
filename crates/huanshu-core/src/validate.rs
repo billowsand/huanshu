@@ -271,6 +271,9 @@ pub fn validate_blueprints(
         if slide.kind == SlideKind::ChartFocus {
             validate_chart(idx, slide, &mut issues);
         }
+        if slide.kind == SlideKind::TableFocus {
+            validate_table(idx, slide, &mut issues);
+        }
         if slide.kind == SlideKind::Swot {
             let Some(swot) = slide.swot_data.as_ref() else {
                 issues.push(issue(idx, "swot slide requires swot_data"));
@@ -319,6 +322,16 @@ fn validate_chart(idx: usize, slide: &SlideBlueprint, issues: &mut Vec<Validatio
         return;
     };
     for problem in chart.problems() {
+        issues.push(issue(idx, problem));
+    }
+}
+
+fn validate_table(idx: usize, slide: &SlideBlueprint, issues: &mut Vec<ValidationIssue>) {
+    let Some(table) = slide.table.as_ref() else {
+        issues.push(issue(idx, "table focus slide requires table"));
+        return;
+    };
+    for problem in table.problems() {
         issues.push(issue(idx, problem));
     }
 }

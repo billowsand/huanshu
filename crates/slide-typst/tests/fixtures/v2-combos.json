@@ -111,5 +111,35 @@
         "items": [{ "title": "说明", "body": "同一槽位里的元素按高度平分。" }]
       }
     ]
+  },
+  {
+    "schema": 2,
+    "layout": "split",
+    "title": "表格 + 解读（通用骨架）",
+    "elements": [
+      {
+        "type": "table",
+        "slot": "main",
+        "table": {
+          "title": "渠道数据",
+          "columns": ["渠道", "线索", "转化率"],
+          "rows": [
+            ["自然搜索", "1,204", "4.8%"],
+            ["内容合作", "860", "6.1%"],
+            ["线下活动", "412", "9.3%"]
+          ],
+          "align": ["left", "right", "right"]
+        }
+      },
+      {
+        "type": "list",
+        "slot": "side",
+        "variant": "bullets",
+        "items": [
+          { "title": "渠道差异", "body": "线下活动量小但转化最高。" },
+          { "title": "建议", "body": "先加投内容合作，再复盘线下。" }
+        ]
+      }
+    ]
   }
 ]

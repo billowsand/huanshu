@@ -68,6 +68,7 @@ pub fn derive_page_plans(doc: &ParsedDocument, granularity: HeadingLevel) -> Vec
                     None,
                     &sec.paragraphs,
                     &sec.charts,
+                    &sec.tables,
                     &sec.images,
                 );
                 stamp_chapter(&mut pages[first..], chapter);
@@ -85,6 +86,7 @@ pub fn derive_page_plans(doc: &ParsedDocument, granularity: HeadingLevel) -> Vec
                         None,
                         &sec.paragraphs,
                         &sec.charts,
+                        &sec.tables,
                         &sec.images,
                     );
                 } else {
@@ -100,12 +102,14 @@ pub fn derive_page_plans(doc: &ParsedDocument, granularity: HeadingLevel) -> Vec
                             None,
                             &sec.paragraphs,
                             &sec.charts,
+                            &sec.tables,
                             &sec.images,
                         );
                     } else {
                         pages.push(build_summary_page(global_idx, sec));
                         global_idx += 1;
-                        // The summary page shows no chart: every H2-level chart gets its own page.
+                        // The summary page shows no chart/table: every H2-level data
+                        // object gets its own page.
                         append_chart_pages(
                             &mut pages,
                             &mut global_idx,
@@ -113,6 +117,14 @@ pub fn derive_page_plans(doc: &ParsedDocument, granularity: HeadingLevel) -> Vec
                             None,
                             &sec.paragraphs,
                             &sec.charts,
+                        );
+                        append_table_pages(
+                            &mut pages,
+                            &mut global_idx,
+                            &sec.title,
+                            None,
+                            &sec.paragraphs,
+                            &sec.tables,
                         );
                     }
                     for sub in &sec.subsections {
@@ -123,6 +135,7 @@ pub fn derive_page_plans(doc: &ParsedDocument, granularity: HeadingLevel) -> Vec
                             Some(&sub.title),
                             &sub.paragraphs,
                             &sub.charts,
+                            &sub.tables,
                             &sub.images,
                         );
                     }
@@ -222,9 +235,9 @@ fn merge_page_signal_patch(base: &PagePlan, patch: &PageSignalPatch) -> PagePlan
     .map(str::to_string)
     .or_else(|| merged.content_shape.clone());
     merged.layout_intent = non_empty_text(patch.layout_intent.as_deref()).map(str::to_string);
-    // A page carrying a ```chart block keeps visual_need=chart: the enrich prompt does not
-    // know that value and would otherwise downgrade it to text_only.
-    if merged.chart.is_none() {
+    // A page carrying a ```chart block or a GFM table keeps its visual_need: the enrich
+    // prompt does not know those values and would otherwise downgrade them to text_only.
+    if merged.chart.is_none() && merged.table.is_none() {
         merged.visual_need = normalized_enum(
             patch.visual_need.as_deref(),
             &["text_only", "image_optional", "image_required"],
@@ -322,6 +335,7 @@ fn build_summary_page(idx: usize, sec: &Section) -> PagePlan {
         page_role: Some("section_summary".to_string()),
         section_number: None,
         chart: None,
+        table: None,
         images: Vec::new(),
     }
 }
@@ -337,6 +351,7 @@ fn build_content_page(
     page_title: &str,
     paragraphs: &[String],
     chart: Option<crate::types::ChartSpec>,
+    table: Option<crate::types::TableSpec>,
     images: &[crate::types::PageImage],
 ) -> PagePlan {
     let text = paragraphs.join("\n\n");
@@ -354,6 +369,8 @@ fn build_content_page(
         visual_need: Some(
             if chart.is_some() {
                 "chart"
+            } else if table.is_some() {
+                "table"
             } else {
                 "text_only"
             }
@@ -367,6 +384,7 @@ fn build_content_page(
         page_role: Some("content".to_string()),
         section_number: None,
         chart,
+        table,
         images: images.to_vec(),
     }
 }
@@ -390,21 +408,34 @@ fn push_text_unit(
     subsection_title: Option<&str>,
     paragraphs: &[String],
     charts: &[crate::types::ChartSpec],
+    tables: &[crate::types::TableSpec],
     images: &[crate::types::PageImage],
 ) {
     let page_title = subsection_title.unwrap_or(section_title);
     let split = content_units(&paragraphs.join("\n")) > CHART_PAGE_SPLIT_UNITS;
-    let (inline, rest) = match charts.split_first() {
-        Some((first, rest)) if !split => (Some(first.clone()), rest),
-        _ => (None, charts),
-    };
+    // A text page carries at most one data object; the rest get their own pages.
+    // Charts win over tables when both are present so neither can be dropped.
+    let mut rest_charts = charts;
+    let mut rest_tables = tables;
+    let mut inline_chart = None;
+    let mut inline_table = None;
+    if !split {
+        if let Some((first, rest)) = charts.split_first() {
+            inline_chart = Some(first.clone());
+            rest_charts = rest;
+        } else if let Some((first, rest)) = tables.split_first() {
+            inline_table = Some(first.clone());
+            rest_tables = rest;
+        }
+    }
     pages.push(build_content_page(
         *global_idx,
         section_title,
         subsection_title,
         page_title,
         paragraphs,
-        inline,
+        inline_chart,
+        inline_table,
         images,
     ));
     *global_idx += 1;
@@ -414,7 +445,15 @@ fn push_text_unit(
         section_title,
         subsection_title,
         paragraphs,
-        rest,
+        rest_charts,
+    );
+    append_table_pages(
+        pages,
+        global_idx,
+        section_title,
+        subsection_title,
+        paragraphs,
+        rest_tables,
     );
 }
 
@@ -451,6 +490,7 @@ fn build_chart_page(
         page_role: Some("content".to_string()),
         section_number: None,
         chart: Some(chart),
+        table: None,
         images: Vec::new(),
     }
 }
@@ -472,6 +512,69 @@ fn append_chart_pages(
             subsection_title,
             context,
             chart.clone(),
+        ));
+        *global_idx += 1;
+    }
+}
+
+/// A page that carries only a table (no body text of its own); `context` is the
+/// text unit it came from, truncated, so the model can interpret it in context.
+fn build_table_page(
+    idx: usize,
+    section_title: &str,
+    subsection_title: Option<&str>,
+    context: &[String],
+    table: crate::types::TableSpec,
+) -> PagePlan {
+    let context: String = context
+        .join("\n\n")
+        .chars()
+        .take(CHART_CONTEXT_CHARS)
+        .collect();
+    let title = table
+        .title
+        .clone()
+        .unwrap_or_else(|| subsection_title.unwrap_or(section_title).to_string());
+    PagePlan {
+        page_id: idx.to_string(),
+        section_title: section_title.to_string(),
+        subsection_title: subsection_title.map(str::to_string),
+        page_title: title.clone(),
+        objective: format!("展示表格「{title}」"),
+        key_points: Vec::new(),
+        takeaway: None,
+        content_shape: Some("table".to_string()),
+        layout_intent: None,
+        visual_need: Some("table".to_string()),
+        object_count: Some("single".to_string()),
+        argument_mode: Some("parallel".to_string()),
+        density: Some("low".to_string()),
+        source_excerpt: (!context.is_empty()).then_some(context),
+        preferred_assets: Vec::new(),
+        page_role: Some("content".to_string()),
+        section_number: None,
+        chart: None,
+        table: Some(table),
+        images: Vec::new(),
+    }
+}
+
+/// 表格单独成页：为 `tables` 各建一页，紧跟在文本页之后。
+fn append_table_pages(
+    pages: &mut Vec<PagePlan>,
+    global_idx: &mut usize,
+    section_title: &str,
+    subsection_title: Option<&str>,
+    context: &[String],
+    tables: &[crate::types::TableSpec],
+) {
+    for table in tables {
+        pages.push(build_table_page(
+            *global_idx,
+            section_title,
+            subsection_title,
+            context,
+            table.clone(),
         ));
         *global_idx += 1;
     }
@@ -738,6 +841,7 @@ pub async fn assemble_slides(
         media_layout: None,
         media_items: Vec::new(),
         chart: None,
+        table: None,
         placeholder: None,
         side_width: None,
         badges: cover_badges,
@@ -844,6 +948,7 @@ pub async fn make_overview_slide(
         media_layout: None,
         media_items: Vec::new(),
         chart: None,
+        table: None,
         placeholder: None,
         side_width: None,
         badges: Vec::new(),
@@ -890,6 +995,7 @@ pub fn make_closing_slide(aspect_ratio: AspectRatio) -> SlideBlueprint {
         media_layout: None,
         media_items: Vec::new(),
         chart: None,
+        table: None,
         placeholder: None,
         side_width: None,
         badges: vec!["Q&A".to_string()],
@@ -1146,6 +1252,13 @@ fn forced_kind_reason(page_plan: &PagePlan) -> Option<(SlideKind, &'static str)>
         return Some((
             SlideKind::ChartFocus,
             "page with a ```chart block always uses chart_focus",
+        ));
+    }
+    // 文稿里给了这一页一张表：只有 table_focus 渲染表格，换别的模板等于静默丢数据。
+    if page_plan.table.is_some() {
+        return Some((
+            SlideKind::TableFocus,
+            "page with a GFM table always uses table_focus",
         ));
     }
     // 文稿里给这一页配了图：只有 media 版式渲染图片，换别的模板等于静默丢图。
@@ -1687,6 +1800,7 @@ mod tests {
                 paragraphs: Vec::new(),
                 subsections: Vec::new(),
                 charts: Vec::new(),
+                tables: Vec::new(),
                 images: Vec::new(),
             })
             .collect(),
@@ -1703,6 +1817,7 @@ mod tests {
                 paragraphs: Vec::new(),
                 subsections: Vec::new(),
                 charts: Vec::new(),
+                tables: Vec::new(),
                 images: Vec::new(),
             }],
         };
@@ -1718,7 +1833,7 @@ mod tests {
     }
 
     fn content_page(idx: usize) -> PagePlan {
-        build_content_page(idx, "章节", None, &format!("页面{idx}"), &[], None, &[])
+        build_content_page(idx, "章节", None, &format!("页面{idx}"), &[], None, None, &[])
     }
 
     #[test]
@@ -1742,6 +1857,7 @@ mod tests {
             title: "实施路径".to_string(),
             paragraphs: Vec::new(),
             charts: Vec::new(),
+            tables: Vec::new(),
             images: Vec::new(),
             subsections: ["阶段一", "阶段二"]
                 .iter()
@@ -1749,6 +1865,7 @@ mod tests {
                     title: title.to_string(),
                     paragraphs: Vec::new(),
                     charts: Vec::new(),
+                    tables: Vec::new(),
                     images: Vec::new(),
                 })
                 .collect(),
@@ -2326,6 +2443,49 @@ mod tests {
         let plans = assign_layouts(&pages, &candidates, AspectRatio::Ratio16x9);
         for (page, plan) in pages.iter().zip(&plans) {
             assert_eq!(page.chart.is_some(), plan.kind == SlideKind::ChartFocus);
+        }
+    }
+
+    const TABLE_MD: &str = "| 季度 | 交付量 |\n| --- | --- |\n| Q1 | 12 |";
+
+    #[test]
+    fn tables_reach_their_pages_and_force_table_focus() {
+        // Same shape as the chart test: the H2's own table gets a page after the summary,
+        // the H3 keeps its first table on the text page and the second gets its own page.
+        let raw = format!(
+            "# 文档\n\n## 经营回顾\n\n{TABLE_MD}\n\n### 交付情况\n\n业务逐季提速。\n\n{TABLE_MD}\n\n{TABLE_MD}\n\n### 团队\n\n人员稳定。\n"
+        );
+        let doc = crate::input::parse_markdown(&raw).unwrap();
+        let pages = derive_page_plans(&doc, HeadingLevel::H3);
+        let shape: Vec<(Option<&str>, bool)> = pages
+            .iter()
+            .map(|p| (p.page_role.as_deref(), p.table.is_some()))
+            .collect();
+        assert_eq!(
+            shape,
+            vec![
+                (Some("section_summary"), false),
+                (Some("content"), true), // the H2's own table
+                (Some("content"), true), // 交付情况 text + first table
+                (Some("content"), true), // 交付情况 second table
+                (Some("content"), false),
+            ]
+        );
+        for aspect in [
+            AspectRatio::Ratio16x9,
+            AspectRatio::Ratio32x9,
+            AspectRatio::Ratio48x9,
+        ] {
+            for page in pages.iter().filter(|p| p.table.is_some()) {
+                assert_eq!(fallback_kind(page, aspect), SlideKind::TableFocus);
+                assert_eq!(
+                    pick_different_kind(page, &SlideKind::TableFocus, aspect),
+                    SlideKind::TableFocus
+                );
+                let fallback = crate::generator::normalize::make_fallback_slide(page, None, aspect);
+                assert_eq!(fallback.kind, SlideKind::TableFocus);
+                assert!(fallback.table.is_some());
+            }
         }
     }
 

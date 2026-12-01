@@ -1,9 +1,9 @@
-// Preset frame: a v2 page whose `layout` is one of the 20 legacy compositions.
+// Preset frame: a v2 page whose `layout` is one of the 21 legacy compositions.
 // The elements are projected back to the flat fields that layout reads, so the
 // old geometry and theme branches are reused byte for byte.
 //
 // This is the bridge that lets the wire format move to `layout + elements[]`
-// without re-implementing 20 layouts; new combinations use the generic frames.
+// without re-implementing 21 layouts; new combinations use the generic frames.
 
 #import "../lib/components.typ": *
 #import "../layouts/registry.typ": layouts
@@ -32,6 +32,7 @@
   let compare = find(elements, "compare")
   let swot = find(elements, "swot")
   let chart = find(elements, "chart")
+  let table = find(elements, "table")
   (
     ..slide,
     kind: slide.at("layout", default: ""),
@@ -49,6 +50,7 @@
     compare_data: compare,
     swot_data: swot,
     chart: field(chart, "chart", default: none),
+    table: field(table, "table", default: none),
     panels: field(panels, "panels", default: ()),
     side_width: field(panels, "side_width", default: none),
     layers: field(layers, "layers", default: ()),

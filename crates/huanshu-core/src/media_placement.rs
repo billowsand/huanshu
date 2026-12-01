@@ -109,10 +109,11 @@ pub fn attach_media(
             }
             if matches!(
                 kind.as_str(),
-                "cover" | "overview" | "closing" | "chart_focus"
+                "cover" | "overview" | "closing" | "chart_focus" | "table_focus"
             ) {
                 return Err(
-                    "封面、目录、结尾与图表页不能转换为图文页，请选择「在下一页新建」".to_string(),
+                    "封面、目录、结尾、图表页与表格页不能转换为图文页，请选择「在下一页新建」"
+                        .to_string(),
                 );
             }
             let (mut slide, dropped) = convert_to_media(schema, target);
@@ -264,8 +265,9 @@ pub fn media_usage(deck: &[Value], reference: &str) -> Vec<usize> {
 /// Convert a non-media slide into a media slide, keeping title-ish fields and up to four
 /// points. The returned list names structural sections that were dropped.
 ///
-/// Refuses `cover` / `overview` / `closing` / `chart_focus`: those either have no body or
-/// own their single visual element (the chart), so a new media page is the honest option.
+/// Refuses `cover` / `overview` / `closing` / `chart_focus` / `table_focus`: those either
+/// have no body or own their single visual element (the chart or the table), so a new
+/// media page is the honest option.
 pub fn convert_to_media(schema: &EditorSchema, slide: &Value) -> (Value, Vec<String>) {
     let kind = kind_of(slide);
     let mut media = slide_edit::create_kind_blueprint(schema, "media", Some(slide));
@@ -737,7 +739,7 @@ mod tests {
     }
 
     #[test]
-    fn convert_refuses_cover_and_chart_pages() {
+    fn convert_refuses_cover_chart_and_table_pages() {
         let schema = schema();
         let deck = deck();
         assert!(attach_media(
@@ -752,6 +754,19 @@ mod tests {
         assert!(attach_media(
             &schema,
             &chart,
+            0,
+            &[item("media:7")],
+            MediaInsertMode::Convert
+        )
+        .is_err());
+        let table = vec![json!({
+            "kind": "table_focus",
+            "title": "表",
+            "table": {"columns": ["列"], "rows": [["值"]]}
+        })];
+        assert!(attach_media(
+            &schema,
+            &table,
             0,
             &[item("media:7")],
             MediaInsertMode::Convert

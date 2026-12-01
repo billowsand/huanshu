@@ -151,7 +151,10 @@ pub fn json_schema(schema: &EditorSchema, kind: &str) -> Option<Value> {
     if kind == "chart_focus" {
         insert(&mut root, "chart", chart_schema());
     }
-    for key in ["aspect_ratio", "compare_data", "swot_data", "chart"] {
+    if kind == "table_focus" {
+        insert(&mut root, "table", table_schema());
+    }
+    for key in ["aspect_ratio", "compare_data", "swot_data", "chart", "table"] {
         if let Some(rule) = root["properties"].get_mut(key) {
             nullable(rule);
         }
@@ -167,6 +170,29 @@ pub fn json_schema(schema: &EditorSchema, kind: &str) -> Option<Value> {
     }
     required(&mut root, &["kind", "title"]);
     Some(root)
+}
+
+fn table_schema() -> Value {
+    let mut table = object();
+    for key in ["title", "source_note"] {
+        insert(&mut table, key, json!({"type":"string"}));
+    }
+    insert(&mut table, "columns", array(json!({"type":"string"})));
+    insert(
+        &mut table,
+        "rows",
+        array(array(json!({"type":"string"}))),
+    );
+    insert(
+        &mut table,
+        "align",
+        array(json!({"type":"string", "enum":crate::types::TABLE_ALIGNMENTS})),
+    );
+    for key in ["title", "align", "source_note"] {
+        nullable(&mut table["properties"][key]);
+    }
+    required(&mut table, &["columns", "rows"]);
+    table
 }
 
 fn chart_schema() -> Value {

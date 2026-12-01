@@ -998,6 +998,78 @@
       "icon": "i-carbon:chart-line-smooth",
       "kind": "chart_focus",
       "label": "图表页"
+    },
+    {
+      "defaults": {
+        "footer": "示例数据，仅用于版式预览；真实数据请在文档中以 GFM 管道表提供。",
+        "points": [
+          {
+            "body": "指出表中差距最大的两项并解释原因。",
+            "title": "关键差异"
+          },
+          {
+            "body": "说明各列随行变化的整体走向。",
+            "title": "趋势判断"
+          },
+          {
+            "body": "基于表格给出可执行的下一步建议。",
+            "title": "行动建议"
+          }
+        ],
+        "section": "14",
+        "subtitle": "数据来自文档中的 GFM 管道表，正文负责解读而非复述。",
+        "table": {
+          "align": [
+            "left",
+            "right",
+            "right"
+          ],
+          "columns": [
+            "季度",
+            "交付量",
+            "同比"
+          ],
+          "rows": [
+            [
+              "Q1",
+              "12",
+              "+8%"
+            ],
+            [
+              "Q2",
+              "19",
+              "+58%"
+            ],
+            [
+              "Q3",
+              "27",
+              "+42%"
+            ],
+            [
+              "Q4",
+              "34",
+              "+26%"
+            ]
+          ],
+          "source_note": "示例数据",
+          "title": "季度交付量（示例）"
+        },
+        "title": "关键数据对比"
+      },
+      "desc": "要点解读 + 数据表格（数据来自 GFM 管道表）",
+      "fields": [
+        "kind",
+        "section",
+        "title",
+        "subtitle",
+        "points",
+        "table",
+        "footer",
+        "takeaway"
+      ],
+      "icon": "i-carbon:table",
+      "kind": "table_focus",
+      "label": "表格页"
     }
   ],
   "list_sections": {
@@ -1896,6 +1968,36 @@
         }
       }
     ],
+    "table_focus": [
+      {
+        "emptyText": "还没有解读要点",
+        "fields": [
+          {
+            "key": "title",
+            "label": "标题",
+            "placeholder": "关键差异",
+            "type": "text"
+          },
+          {
+            "key": "body",
+            "label": "说明",
+            "placeholder": "一句解读",
+            "rows": 2,
+            "type": "textarea"
+          }
+        ],
+        "iconQueryKeys": [
+          "title",
+          "body"
+        ],
+        "key": "points",
+        "label": "解读要点",
+        "new_item": {
+          "body": "",
+          "title": ""
+        }
+      }
+    ],
     "timeline": [
       {
         "emptyText": "还没有时间线事件",
@@ -2199,6 +2301,20 @@
             ]
           }
         ]
+      }
+    ],
+    "table_focus": [
+      {
+        "fields": [
+          {
+            "key": "title",
+            "label": "表格标题",
+            "placeholder": "季度交付量",
+            "type": "text"
+          }
+        ],
+        "key": "table",
+        "label": "表格设置"
       }
     ]
   },

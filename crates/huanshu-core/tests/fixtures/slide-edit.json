@@ -2522,6 +2522,45 @@
         "title": "值 2",
         "unlisted": "drop me"
       }
+    },
+    {
+      "name": "table_focus: fields + aspect_ratio",
+      "slide": {
+        "kind": "table_focus",
+        "aspect_ratio": "ratio_32x9",
+        "title": "值 2",
+        "subtitle": [
+          3
+        ],
+        "section": "07",
+        "points": {
+          "n": 4
+        },
+        "table": "值 5",
+        "footer": [
+          6
+        ],
+        "takeaway": "一句话落点",
+        "unlisted": "drop me"
+      },
+      "result": {
+        "aspect_ratio": "ratio_32x9",
+        "footer": [
+          6
+        ],
+        "kind": "table_focus",
+        "points": {
+          "n": 4
+        },
+        "section": "07",
+        "subtitle": [
+          3
+        ],
+        "table": "值 5",
+        "takeaway": "一句话落点",
+        "title": "值 2",
+        "unlisted": "drop me"
+      }
     }
   ],
   "get_at_path": [
@@ -7793,6 +7832,89 @@
         "subtitle": "适合总结结果、结论、价值输出。",
         "title": "阶段成果"
       }
+    },
+    {
+      "kind": "table_focus",
+      "name": "no seed → table_focus",
+      "seed": null,
+      "result": {
+        "footer": "示例数据，仅用于版式预览；真实数据请在文档中以 GFM 管道表提供。",
+        "kind": "table_focus",
+        "points": [
+          {
+            "body": "指出表中差距最大的两项并解释原因。",
+            "title": "关键差异"
+          },
+          {
+            "body": "说明各列随行变化的整体走向。",
+            "title": "趋势判断"
+          },
+          {
+            "body": "基于表格给出可执行的下一步建议。",
+            "title": "行动建议"
+          }
+        ],
+        "section": "14",
+        "subtitle": "数据来自文档中的 GFM 管道表，正文负责解读而非复述。",
+        "table": {
+          "align": [
+            "left",
+            "right",
+            "right"
+          ],
+          "columns": [
+            "季度",
+            "交付量",
+            "同比"
+          ],
+          "rows": [
+            [
+              "Q1",
+              "12",
+              "+8%"
+            ],
+            [
+              "Q2",
+              "19",
+              "+58%"
+            ],
+            [
+              "Q3",
+              "27",
+              "+42%"
+            ],
+            [
+              "Q4",
+              "34",
+              "+26%"
+            ]
+          ],
+          "source_note": "示例数据",
+          "title": "季度交付量（示例）"
+        },
+        "title": "关键数据对比"
+      }
+    },
+    {
+      "kind": "cover",
+      "name": "table_focus (shared fields) → cover",
+      "seed": {
+        "kind": "table_focus",
+        "title": "关键数据对比",
+        "subtitle": "数据来自文档中的 GFM 管道表，正文负责解读而非复述。",
+        "section": "14",
+        "footer": "示例数据，仅用于版式预览；真实数据请在文档中以 GFM 管道表提供。"
+      },
+      "result": {
+        "badges": [
+          "2026 Q2",
+          "内部汇报",
+          "30 分钟"
+        ],
+        "kind": "cover",
+        "subtitle": "数据来自文档中的 GFM 管道表，正文负责解读而非复述。",
+        "title": "关键数据对比"
+      }
     }
   ],
   "kinds": [
@@ -7815,7 +7937,8 @@
     "compare",
     "issue_stack",
     "swot",
-    "chart_focus"
+    "chart_focus",
+    "table_focus"
   ],
   "list_ops": [
     {

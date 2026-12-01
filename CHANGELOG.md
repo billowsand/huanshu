@@ -8,26 +8,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### 新增
-- **幻灯片元素层与版式解耦**：一页改为「页面字段 + `layout` + `elements[]`」。13 类元素
-  （`stats` / `chart` / `media` / `cards` 五种 variant / `list` / `timeline` / `steps` / `phases` /
+- **表格页 `table_focus`**：文稿里的 GFM 管道表格按位置挂到 H2/H3，短正文随文本页、长正文单独成页；
+  带表格的页固定 `table_focus`（左侧解读要点 + 右侧表格卡），表格数据由代码从 page plan 挂载，
+  模型只写解读要点，repair 不能改写或丢掉表格。表格页不能转换成图文页。
+- **幻灯片元素层与版式解耦**：一页改为「页面字段 + `layout` + `elements[]`」。14 类元素
+  （`stats` / `chart` / `table` / `media` / `cards` 五种 variant / `list` / `timeline` / `steps` / `phases` /
   `compare` / `swot` / `layers` / `panels` / `example`）各自有独立的 Typst 渲染器与 v2 契约；
-  四个内容骨架 `full` / `split` / `stack` / `grid` 负责把元素串起来，20 个旧版式保留为命名骨架。
+  四个内容骨架 `full` / `split` / `stack` / `grid` 负责把元素串起来，21 个旧版式保留为命名骨架。
+  预设版式与元素的对应关系集中在 `layout_map.rs`，校验会拒绝预设读不到的元素与错 slot。
 - **v2 数据模型与无损迁移**：`slide_v2` 模块提供 v1↔v2 互转、整副迁移与 v2 契约；数据库统一存
   `layout + elements[]`，读侧自动投回旧扁平字段。20 页 fixture 迁移前后渲染逐页 PNG 字节相等。
-- **编辑器元素组合**：第三步可新建「组合页」，切换骨架、增删/上移下移元素、编辑 13 种元素的列表表单；
+- **编辑器元素组合**：第三步可新建「组合页」，切换骨架、增删/上移下移元素、编辑 14 种元素的列表表单；
   `chart` / `compare` / `swot` / `media` 的 payload 仍走高级 JSON。v2 页可直接保存、预览、导出。
   元素带 slot 选择器（主区/侧栏/上方/下方），切换骨架按骨架重新分配；`grid` 一格一元素；
   元素的默认 payload 与表单映射在 core（`slide_v2::default_element` / `editor_schema::element_form_spec`）。
-- `v2-combos.json` 组合 fixture：整幅卡片、图表+解读、数字+图表、四宫格数字。
+- `v2-combos.json` 组合 fixture：整幅卡片、图表+解读、表格+解读、数字+图表、四宫格数字。
 
 ### 变更
 - 导出、缩略图、演示、编辑器预览统一走 v2（`prepare_export_values` 末尾 `migrate_deck`）。
 - `content-load` 跳过 `schema/layout/type/slot/variant`，`elements` 只按子项计数，迁移不改变字号。
 - 元素渲染器拆到 `typst/elements/`，图片占位/contain/宫格合并到 `typst/lib/media.typ`。
-- 预先保留的 20 个版式不再直接绑定字段：`frames/preset.typ` 从元素还原扁平字段后复用旧版式。
+- 预先保留的 21 个版式不再直接绑定字段：`frames/preset.typ` 从元素还原扁平字段后复用旧版式。
 
 ### 未做（按「先预设、编辑器自由组合」的确认）
-- 生成端仍产出 20 个预设（落库前迁成 v2），尚未让模型直接规划元素组合。
+- 生成端仍产出 21 个预设（落库前迁成 v2），尚未让模型直接规划元素组合。
 - 元素专用表单已覆盖 cards / stats / list / timeline / steps / phases / layers / panels / media / example /
   compare / swot；`chart` 的 `chart.data` 仍走高级 JSON（标题有表单）。
 

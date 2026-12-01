@@ -224,6 +224,7 @@ pub enum SlideKind {
     IssueStack,
     Swot,
     ChartFocus,
+    TableFocus,
     StatBoard,
 }
 
@@ -250,6 +251,7 @@ impl SlideKind {
         SlideKind::IssueStack,
         SlideKind::Swot,
         SlideKind::ChartFocus,
+        SlideKind::TableFocus,
         SlideKind::StatBoard,
     ];
 
@@ -276,6 +278,7 @@ impl SlideKind {
             SlideKind::IssueStack => "issue_stack",
             SlideKind::Swot => "swot",
             SlideKind::ChartFocus => "chart_focus",
+            SlideKind::TableFocus => "table_focus",
             SlideKind::StatBoard => "stat_board",
         }
     }
@@ -332,6 +335,62 @@ pub struct ChartEmphasis {
 }
 
 pub const CHART_TYPES: &[&str] = &["line", "bar", "donut", "grouped_bar", "stacked_area"];
+
+/// 表格 DSL：markdown 的 GFM 管道表，原样贯穿 生成 → blueprint → 渲染。
+///
+/// 数据来自用户的文稿，LLM 只写解读要点；`normalize::ensure_table_from_page_plan`
+/// 在校验前和每轮 repair 后用页面计划的原值覆盖，避免模型改写或编造。
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+pub struct TableSpec {
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub columns: Vec<String>,
+    /// 每行恰好 `columns.len()` 个单元格；单元格是纯文本。
+    #[serde(default)]
+    pub rows: Vec<Vec<String>>,
+    /// 每列对齐："left" | "center" | "right"；解析时无冒号的列规范成 "left"。
+    #[serde(default)]
+    pub align: Vec<String>,
+    #[serde(default)]
+    pub source_note: Option<String>,
+}
+
+pub const TABLE_ALIGNMENTS: &[&str] = &["left", "center", "right"];
+
+impl TableSpec {
+    /// Structural problems that make the table unrenderable. Reported at parse time
+    /// (`input.rs`) so the user can fix the document, and re-checked in `validate.rs`
+    /// for edited decks. The LLM repair loop cannot fix table data.
+    pub fn problems(&self) -> Vec<String> {
+        let mut problems = Vec::new();
+        if self.columns.is_empty() {
+            problems.push("table needs at least one column".to_string());
+        }
+        if self.rows.is_empty() {
+            problems.push("table needs at least one data row".to_string());
+        }
+        for (index, row) in self.rows.iter().enumerate() {
+            if row.len() != self.columns.len() {
+                problems.push(format!(
+                    "table row {} has {} cells but there are {} columns",
+                    index + 1,
+                    row.len(),
+                    self.columns.len()
+                ));
+            }
+        }
+        if !self.align.is_empty() && self.align.len() != self.columns.len() {
+            problems.push(format!(
+                "table alignment has {} entries but there are {} columns",
+                self.align.len(),
+                self.columns.len()
+            ));
+        }
+        problems
+    }
+}
+
 
 impl ChartSpec {
     /// Structural problems that make the chart unrenderable, in English. The data comes from the
@@ -487,6 +546,9 @@ pub struct SlideBlueprint {
     /// chart_focus 布局的图表数据；来自 markdown ```chart 块，LLM 原样搬运
     #[serde(default)]
     pub chart: Option<ChartSpec>,
+    /// table_focus 布局的表格数据；来自 markdown GFM 管道表，由代码挂载
+    #[serde(default)]
+    pub table: Option<TableSpec>,
 }
 
 }
@@ -783,6 +845,10 @@ pub struct PagePlan {
     /// 有图表的页才有资格选 chart_focus 布局。
     #[serde(default)]
     pub chart: Option<ChartSpec>,
+    /// 本页关联的表格（来自 markdown GFM 管道表，按出现位置归属到小节）。
+    /// 有表格的页强制 table_focus 布局。
+    #[serde(default)]
+    pub table: Option<TableSpec>,
     /// 本页引用的配图（来自 markdown `![说明](media:12)` / `figure/x.png`，按出现位置归属到
     /// 小节）。有图的页强制 `media` 版式——否则版式可能换掉、图片静默丢失。
     /// 尺寸在生成服务里按素材库补齐，供 `media_placement::choose_layout` 决定构图。

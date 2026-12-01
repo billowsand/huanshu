@@ -35,6 +35,9 @@ pub struct Section {
     /// chart 围栏块（H2 直属、未进入任何 H3 之前出现的）
     #[serde(default)]
     pub charts: Vec<crate::types::ChartSpec>,
+    /// GFM 管道表（H2 直属、未进入任何 H3 之前出现的）
+    #[serde(default)]
+    pub tables: Vec<crate::types::TableSpec>,
     /// 本节引用的配图（`![说明](media:12)`，按出现顺序）。
     #[serde(default)]
     pub images: Vec<crate::types::PageImage>,
@@ -47,7 +50,16 @@ pub struct Subsection {
     #[serde(default)]
     pub charts: Vec<crate::types::ChartSpec>,
     #[serde(default)]
+    pub tables: Vec<crate::types::TableSpec>,
+    #[serde(default)]
     pub images: Vec<crate::types::PageImage>,
+}
+
+/// A table being read: the header and alignment are known, data rows follow.
+struct TableCapture {
+    columns: Vec<String>,
+    align: Vec<String>,
+    rows: Vec<Vec<String>>,
 }
 
 pub fn parse_markdown(raw: &str) -> Result<ParsedDocument> {
@@ -59,6 +71,8 @@ pub fn parse_markdown(raw: &str) -> Result<ParsedDocument> {
     let mut paragraph_buf = Vec::<String>::new();
     // ```chart 围栏块捕获缓冲（None = 不在块内）
     let mut chart_fence = None::<Vec<String>>;
+    // 正在读取的 GFM 管道表（表头与分隔行已解析，等待数据行）。
+    let mut table_capture = None::<TableCapture>;
     // 上一行是图片、正等着紧随的斜体图注（`*…*`）。
     let mut awaiting_image_caption = false;
     // $$ 块级公式状态：公式块可能跨空行，期间空行不 flush、标题 / --- 不生效
@@ -203,6 +217,45 @@ pub fn parse_markdown(raw: &str) -> Result<ParsedDocument> {
             continue;
         }
 
+        // GFM 管道表：表头行 + 分隔行 + 数据行。与 ```chart 块一样按出现位置归属到小节；
+        // 表格数据是用户内容，不进正文，生成与渲染都从 TableSpec 走。
+        if let Some(mut capture) = table_capture.take() {
+            if is_table_row(line) {
+                capture.rows.push(parse_table_row(line));
+                table_capture = Some(capture);
+                continue;
+            }
+            attach_table(
+                capture,
+                &mut current_section,
+                &mut current_subsection,
+            )?;
+        }
+        if is_table_separator(line) {
+            // 表头就是缓冲里的上一行：空行会把缓冲冲掉，所以表头与分隔行必须相邻。
+            if let Some(header) = paragraph_buf.pop() {
+                if is_table_row(&header) {
+                    let columns = parse_table_row(&header);
+                    let align = parse_table_align(line);
+                    if columns.len() == align.len() {
+                        flush_paragraphs(
+                            &mut paragraph_buf,
+                            &mut current_section,
+                            &mut current_subsection,
+                            &mut intro,
+                        );
+                        table_capture = Some(TableCapture {
+                            columns,
+                            align,
+                            rows: Vec::new(),
+                        });
+                        continue;
+                    }
+                }
+                paragraph_buf.push(header);
+            }
+        }
+
         if line == "---" {
             flush_paragraphs(
                 &mut paragraph_buf,
@@ -238,6 +291,7 @@ pub fn parse_markdown(raw: &str) -> Result<ParsedDocument> {
                 paragraphs: Vec::new(),
                 subsections: Vec::new(),
                 charts: Vec::new(),
+                tables: Vec::new(),
                 images: Vec::new(),
             });
             continue;
@@ -254,6 +308,7 @@ pub fn parse_markdown(raw: &str) -> Result<ParsedDocument> {
                 title: clean_heading(rest),
                 paragraphs: Vec::new(),
                 charts: Vec::new(),
+                tables: Vec::new(),
                 images: Vec::new(),
             });
             continue;
@@ -273,6 +328,9 @@ pub fn parse_markdown(raw: &str) -> Result<ParsedDocument> {
 
     if chart_fence.is_some() {
         bail!("```chart 块未闭合（缺少结尾 ```）");
+    }
+    if let Some(capture) = table_capture.take() {
+        attach_table(capture, &mut current_section, &mut current_subsection)?;
     }
 
     flush_paragraphs(
@@ -302,6 +360,100 @@ pub fn parse_markdown(raw: &str) -> Result<ParsedDocument> {
 
 fn clean_heading(raw: &str) -> String {
     raw.replace('*', "").trim().to_string()
+}
+
+/// A table data row: any non-empty line carrying a pipe. GFM continues a table
+/// until a blank line, so a paragraph line with a pipe inside the table is a row.
+fn is_table_row(line: &str) -> bool {
+    !line.trim().is_empty() && line.contains('|')
+}
+
+/// The `| --- | :--: | ---: |` line under a header. Requires a pipe so a bare
+/// `---` document separator never starts a table.
+fn is_table_separator(line: &str) -> bool {
+    let line = line.trim();
+    if !line.contains('|') {
+        return false;
+    }
+    let cells = parse_table_row(line);
+    !cells.is_empty()
+        && cells.iter().all(|cell| {
+            let cell = cell.trim();
+            let cell = cell.strip_prefix(':').unwrap_or(cell);
+            let cell = cell.strip_suffix(':').unwrap_or(cell);
+            !cell.is_empty() && cell.chars().all(|ch| ch == '-')
+        })
+}
+
+fn parse_table_align(line: &str) -> Vec<String> {
+    parse_table_row(line)
+        .into_iter()
+        .map(|cell| {
+            let left = cell.starts_with(':');
+            let right = cell.ends_with(':');
+            match (left, right) {
+                (true, true) => "center".to_string(),
+                (true, false) => "left".to_string(),
+                (false, true) => "right".to_string(),
+                (false, false) => "left".to_string(),
+            }
+        })
+        .collect()
+}
+
+/// Split a GFM row on unescaped pipes, trimming cells and dropping the empty
+/// cells produced by leading/trailing pipes (`\|` is a literal pipe).
+fn parse_table_row(line: &str) -> Vec<String> {
+    let trimmed = line.trim();
+    let mut cells = Vec::new();
+    let mut current = String::new();
+    let mut escaped = false;
+    for ch in trimmed.chars() {
+        if escaped {
+            current.push(ch);
+            escaped = false;
+        } else if ch == '\\' {
+            escaped = true;
+        } else if ch == '|' {
+            cells.push(current.trim().to_string());
+            current.clear();
+        } else {
+            current.push(ch);
+        }
+    }
+    if escaped {
+        current.push('\\');
+    }
+    cells.push(current.trim().to_string());
+    if trimmed.starts_with('|') {
+        cells.remove(0);
+    }
+    if trimmed.ends_with('|') && !trimmed.ends_with("\\|") {
+        cells.pop();
+    }
+    cells
+}
+
+fn attach_table(
+    capture: TableCapture,
+    section: &mut Option<Section>,
+    subsection: &mut Option<Subsection>,
+) -> Result<()> {
+    let table = crate::types::TableSpec {
+        title: None,
+        columns: capture.columns,
+        rows: capture.rows,
+        align: capture.align,
+        source_note: None,
+    };
+    if let Some(sub) = subsection.as_mut() {
+        sub.tables.push(table);
+    } else if let Some(sec) = section.as_mut() {
+        sec.tables.push(table);
+    } else {
+        bail!("表格必须位于某个 H2/H3 小节内（文档标题之后）");
+    }
+    Ok(())
 }
 
 /// `![说明](media:12 "可选标题")` → 一张 `PageImage`（尺寸稍后由素材库补）。
@@ -461,5 +613,41 @@ mod tests {
             doc.sections[0].paragraphs,
             vec!["$$\\frac{a}{b}$$".to_string(), "后续段落。".to_string()]
         );
+    }
+
+    #[test]
+    fn gfm_tables_attach_to_the_subsection_and_stay_out_of_the_body() {
+        let raw = "# 标题\n\n## 章节\n\n### 小节\n\n说明。\n\n| 季度 | 交付量 | 说明 |\n| :-- | :-: | --: |\n| Q1 | 12 | 起步 |\n| Q2 | 19 | 增长 |\n\n后续段落。\n";
+        let doc = parse_markdown(raw).unwrap();
+        let sub = &doc.sections[0].subsections[0];
+        assert_eq!(sub.tables.len(), 1);
+        let table = &sub.tables[0];
+        assert_eq!(table.columns, vec!["季度", "交付量", "说明"]);
+        assert_eq!(table.align, vec!["left", "center", "right"]);
+        assert_eq!(table.rows, vec![vec!["Q1", "12", "起步"], vec!["Q2", "19", "增长"]]);
+        assert_eq!(sub.paragraphs, vec!["说明。", "后续段落。"]);
+    }
+
+    #[test]
+    fn escaped_pipes_stay_inside_one_cell() {
+        let raw = "# 标题\n\n## 章节\n\n| 项 | 值 |\n| --- | --- |\n| a \\| b | 1 |\n";
+        let doc = parse_markdown(raw).unwrap();
+        let table = &doc.sections[0].tables[0];
+        assert_eq!(table.rows, vec![vec!["a | b", "1"]]);
+    }
+
+    #[test]
+    fn a_table_before_any_section_is_rejected() {
+        let raw = "# 标题\n\n| 项 | 值 |\n| --- | --- |\n| a | 1 |\n";
+        let error = parse_markdown(raw).unwrap_err().to_string();
+        assert!(error.contains("表格必须位于"), "{error}");
+    }
+
+    #[test]
+    fn a_bare_hr_is_not_a_table_separator() {
+        let raw = "# 标题\n\n## 章节\n\n上文\n\n---\n\n下文\n";
+        let doc = parse_markdown(raw).unwrap();
+        assert!(doc.sections[0].tables.is_empty());
+        assert_eq!(doc.sections[0].paragraphs, vec!["上文", "下文"]);
     }
 }

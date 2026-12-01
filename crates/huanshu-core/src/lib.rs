@@ -22,6 +22,7 @@ pub mod generator;
 pub mod icon;
 pub mod image_size;
 pub mod input;
+pub mod layout_map;
 pub mod lmstudio;
 pub mod markdown_tools;
 pub mod media_placement;

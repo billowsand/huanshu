@@ -142,6 +142,10 @@ Rust 生成侧只产出 blueprint，前端没有幻灯片组件）：
    新建 `<kind>.typ` 版式，并按「新增一个版式」登记（`main.typ`、`lib.rs` 的 `TEMPLATES` / `SUPPORTED_KINDS`、fixture）。
 2. `crates/huanshu-core/src/types.rs`
    新增 `SlideKind` 枚举项，以及该模板对应的数据结构。
+   若它是**预设版式**（`layout_map::PRESET_LAYOUTS` 的一员），同时在
+   `crates/huanshu-core/src/layout_map.rs` 登记 `PRESET_LAYOUTS` 与 `preset_elements`：
+   该页从 `elements[]` 读哪些元素、各在哪个 slot、来自哪个扁平字段、是否必选。`migrate`、`problems`
+   与 `frames/preset.typ` 都以这张表为准，漏登记会让预设页的元素被静默丢掉。
 3. `crates/huanshu-core/src/generator/layout_rules.rs`
    在 `LAYOUT_RULES` 表里加一行（布局提示词由这张表生成，代码过滤也用它）：
    - `use_when`：什么时候应该选这个模板、它和相邻模板的边界是什么
@@ -169,6 +173,7 @@ Rust 生成侧只产出 blueprint，前端没有幻灯片组件）：
 ## 做新模板时最容易漏掉的点
 
 - 只写了 Typst 版式，没有把它接到 `SlideKind`
+- 预设版式没有在 `layout_map.rs` 登记它读哪些元素（校验放行、渲染却静默丢掉）
 - 只改了 layout 选择，没有补内容生成提示词
 - schema hint 不完整，导致 LLM 输出字段漂移
 - 没有 normalize/validate，偶发坏 JSON 会直接进渲染阶段
@@ -195,7 +200,7 @@ Typst 与前端：
 
 Rust（变体与 `SlideBlueprint` 字段必须同时删干净，否则各处 struct 字面量编译不过）：
 6. `crates/huanshu-core/src/types.rs`：`SlideKind` 变体 + `SlideBlueprint` 字段
-7. `crates/huanshu-core/src/generator/layout_rules.rs`：`LAYOUT_RULES` 中该模板的行（提示词白名单与规则文案由它生成）；`crates/huanshu-core/src/generator/layout_scoring.rs`：`PRIORS` 与 `SCORE_RULES` 中该模板的行；`crates/huanshu-core/src/generator/planning.rs`：各 `SlideBlueprint { .. }` 字面量
+7. `crates/huanshu-core/src/generator/layout_rules.rs`：`LAYOUT_RULES` 中该模板的行（提示词白名单与规则文案由它生成）；`crates/huanshu-core/src/generator/layout_scoring.rs`：`PRIORS` 与 `SCORE_RULES` 中该模板的行；`crates/huanshu-core/src/generator/planning.rs`：各 `SlideBlueprint { .. }` 字面量；若是预设版式，还要删 `layout_map.rs` 的 `PRESET_LAYOUTS` 与 `preset_elements` 条目（单测固定了 21 个预设）
 8. `crates/huanshu-core/src/generator/slides.rs`：内容生成提示词的字段要求
 9. `crates/huanshu-core/src/generator/utils.rs`：`slide_kind_name`（`SlideKind → snake_case`）映射、`blueprint_schema_hint`
 10. `crates/huanshu-core/src/generator/normalize.rs`：默认值修复分支 + 字面量
@@ -273,6 +278,26 @@ Rust（变体与 `SlideBlueprint` 字段必须同时删干净，否则各处 str
   cargo run --release -p slide-typst --example render_fixture -- crates/slide-typst/tests/fixtures/charts-edge.json target/chart-check/edge --png
   ```
 - 来源角标 `chartSourceLabel()` 与 `chart-focus.typ` 的 `source-caption` 必须同步；`source` 是内部枚举，不能原样显示。
+
+### 表格页（`table_focus`）
+
+数据来自 Markdown 的 GFM 管道表格（`input.rs` 解析）：表头行 + `|---|:--:|` 分隔行，对齐由冒号决定
+（`:--` 左、`:-:` 中、`--:` 右，空为左）；`\|` 转义竖线留在同一格。表格按位置挂到 H2/H3，
+**H2 之前（封面/引言）的表格忽略**，与图片同一规则。表格行不进正文段落。
+
+- 与图表页同一套「代码挂载、模型只写解读」的机制：表格页固定 `table_focus`（`planning::forced_kind`），
+  换模板会静默丢掉用户数据；`normalize::ensure_table_from_page_plan` 在校验前和每轮 repair 后用 page plan 的
+  原值覆盖 `SlideBlueprint.table`，内容提示词只让模型写 2-4 条 `points`。
+- 一个文本单元最多带一个数据对象：正文短时首图/首表随文本页（图表优先），其余图表/表格各自成页
+  （`planning::push_text_unit` 的 `inline_chart` / `inline_table`）。
+- `TableSpec::problems()`（`types.rs`）校验列数、行数与每行单元格数、对齐数组长度；解析阶段直接报错给用户，
+  `validate.rs` 对编辑后的牌组再查一次。模型修不了表格数据，**绝不能让坏表进 repair 循环**。
+- `elements/table.typ`：卡片式表头/数据行/来源角标，`fit-height` 缩放；16:9 不放大小字号（放大后
+  六字表头会折成孤字），宽屏可长到 `wide-fit-max`；行数上限 12，超出在角标注明「共 N 行，仅显示前 12 行」。
+  表格数据画不出来时显示占位和原因，**绝不能编译失败**（一张坏表会连累整份导出与缩略图）。
+- `layouts/table-focus.typ`：左侧解读要点（`list.bullets`）+ 右侧表格卡，16:9 表格占 7/12，宽屏占 2/3；
+  `layout_map::TABLE_FOCUS` 登记 `side=list` + `main=table`。
+- 表格页不能转换成图文页（`media_placement` 的拒绝名单与图表页一致），只能「在下一页新建」。
 
 ### 适用条件表（`generator/layout_rules.rs`）
 
@@ -421,8 +446,11 @@ LLM 回复即使不是合法 JSON（实测出现过单引号字符串），`cand
   `main.typ` **先看 `slide.layout`**（v2）再看旧的 `slide.kind`。分栏比例按元素类型决定（chart/media 主区 7/12，
   stats/media/list 的上下带 0.28/0.4/0.35）。新增骨架要同时登记 `frames/registry.typ` 与 `slide-typst/src/lib.rs`
   的 `TEMPLATES`，并在 `tests/fixtures/v2-combos.json` 补一页。
-- **20 个预设就是 20 个命名骨架**：`migrate` 写 `layout: <kind>`，`frames/preset.typ` 把元素还原成扁平字段后调用
+- **21 个预设就是 21 个命名骨架**：`migrate` 写 `layout: <kind>`，`frames/preset.typ` 把元素还原成扁平字段后调用
   `layouts/registry.typ` 里的旧版式；导出/预览已统一走 v2（`prepare_export_values` 最后 `migrate_deck`）。
+  每个预设读哪些元素、放在哪个 slot、来自哪个扁平字段，只由 `crates/huanshu-core/src/layout_map.rs` 的
+  `PRESET_LAYOUTS` / `preset_elements` 决定；`slide_v2::problems` 用它拒绝预设读不到的元素与错 slot，
+  `migrate` / `preset_fields` 也按它生成与还原。**不要**在 `slide_v2.rs` 或 Typst 里另写一份预设→元素表。
   像素回归在 `crates/huanshu-core/tests/slide_v2_render.rs`：迁移前后逐页 PNG 字节相等。
   `content-load` 跳过 `schema/layout/type/slot/variant`，`elements` 只按子项计数，保证迁移不改变字号。
 - **存储已是 v2**（`crates/huanshu-core/src/slide_v2.rs`）：`db::update_project_blueprints` 统一把 v1 迁成
@@ -432,7 +460,7 @@ LLM 回复即使不是合法 JSON（实测出现过单引号字符串），`cand
   映射有逐页往返测试：`to_legacy(migrate(x)) == x`（`fixtures/all-layout-blueprints.json`）。
 - **编辑器（P3 最小版）**：`slide_v2::editor_deck` 在加载时把预设 v2 页投回旧表单、通用 `layout + elements[]` 页
   原样保留；第三步检测到 `layout/elements` 就走 `render_v2_form`（骨架 chips、页面字段、元素 slot 选择、
-  上移/下移/删除、13 种元素「+ 添加」、payload 在高级 JSON 里编辑）。侧栏「新建组合页」插入一页 `full + list`。
+  上移/下移/删除、14 种元素「+ 添加」、payload 在高级 JSON 里编辑）。侧栏「新建组合页」插入一页 `full + list`。
   保存/应用与服务端都用 `slide_v2::problems`；`update_project_blueprints` 同时接受 v1 与 v2。
   元素默认 payload（`slide_v2::default_element`）与「元素 → 旧列表表单」映射（`editor_schema::element_form_spec`）
   都在 core，界面不另写。切换骨架用 `slide_v2::layout_slots` 重排 slot（左右 = main/side 交替），
@@ -480,7 +508,7 @@ LLM 回复即使不是合法 JSON（实测出现过单引号字符串），`cand
 独立的 workspace crate，由 `crates/huanshu-core/src/services/export.rs` 接入应用，界面在 `apps/huanshu-native/src/export.rs` 显示进度与结果（见下方「应用接入」）。它在进程内嵌入 Typst 编译器，把 `SlideBlueprint`
 JSON 直接排版成矢量 PDF，不依赖浏览器和 typst CLI。它也是**唯一的幻灯片渲染器**（屏幕上的缩略图、演示、编辑器预览都是它
 光栅化的 PNG，见下方「Typst 缩略图」），Vue 模板已于 2026-10 删除。原先它是 Vue 模板之外的另一套
-版式实现。20 个模板（`SUPPORTED_KINDS`）与全部 6 个主题（`SUPPORTED_THEMES`：便签·稿纸、终端·纸/墨、报刊·钴蓝、暗·琥珀/星图）都已移植；
+版式实现。21 个模板（`SUPPORTED_KINDS`）与全部 6 个主题（`SUPPORTED_THEMES`：便签·稿纸、终端·纸/墨、报刊·钴蓝、暗·琥珀/星图）都已移植；
 未知主题 id 回落到便签（`main.typ` 的 `themes` 表兜底，`services/export.rs` 会把回落记进导出报告）。以后新增的模板在移植前
 会渲染成「Typst 版式尚未实现」占位页，不会丢页，导出结果弹窗会列出这些页。
 

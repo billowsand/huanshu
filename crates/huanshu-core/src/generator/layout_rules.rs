@@ -146,6 +146,16 @@ pub static LAYOUT_RULES: &[LayoutRule] = &[
         check: |page| page.chart.is_some(),
     },
     LayoutRule {
+        kind: SlideKind::TableFocus,
+        // Never offered to the LLM: a page with a GFM table is forced to table_focus
+        // (`planning::forced_kind`), a page without one cannot use it. Tables scale by
+        // column count, so no aspect is blocked.
+        use_when: "page has a GFM table to present (table + interpretation points)",
+        requirement: Some("an attached GFM pipe table"),
+        blocked_aspects: &[],
+        check: |page| page.table.is_some(),
+    },
+    LayoutRule {
         kind: SlideKind::Spotlight,
         use_when: "single-object focus with image",
         requirement: Some("a relevant image asset (preferred_assets non-empty)"),
@@ -335,6 +345,7 @@ mod tests {
             page_role: Some("content".to_string()),
             section_number: Some("01".to_string()),
             chart: None,
+            table: None,
             images: Vec::new(),
         }
     }
@@ -363,6 +374,7 @@ mod tests {
             SlideKind::IssueStack,
             SlideKind::Swot,
             SlideKind::ChartFocus,
+            SlideKind::TableFocus,
             SlideKind::StatBoard,
         ];
         for kind in &kinds {

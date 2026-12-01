@@ -77,6 +77,7 @@ mod image_tests {
             page_role: Some("content".to_string()),
             section_number: Some("01".to_string()),
             chart: None,
+            table: None,
             images: Vec::new(),
         }
     }
@@ -207,9 +208,14 @@ pub fn make_fallback_slide(
         images: Vec::new(),
         media_layout: None,
         media_items: Vec::new(),
-        // A chart page is forced to chart_focus, so its fallback still shows the data.
+        // A chart/table page is forced to its focus kind, so its fallback still shows the data.
         chart: if kind == SlideKind::ChartFocus {
             page.chart.clone()
+        } else {
+            None
+        },
+        table: if kind == SlideKind::TableFocus {
+            page.table.clone()
         } else {
             None
         },
@@ -232,7 +238,7 @@ pub fn make_fallback_slide(
             _ => Vec::new(),
         },
         points: match kind {
-            SlideKind::ChartFocus => list_items
+            SlideKind::ChartFocus | SlideKind::TableFocus => list_items
                 .into_iter()
                 .map(|mut point| {
                     point.step = None;
@@ -564,6 +570,18 @@ pub fn ensure_chart_from_page_plan(slide: &mut SlideBlueprint, page: &PagePlan) 
     }
     if let Some(chart) = page.chart.clone() {
         slide.chart = Some(chart);
+    }
+}
+
+/// table_focus 页的表格来自 markdown 的 GFM 管道表（page plan 附带），模型只负责解读。
+/// 数据以文档为准：无论模型漏掉、改写还是编造了 table，都用 page plan 的原值覆盖；
+/// 若模型在 repair 里换了模板，这里把 kind 拉回 `table_focus`——只有它渲染表格。
+/// 必须在校验之前调用（生成后、每轮 repair 后），否则缺表会触发 repair，
+/// 最后一轮换模板把表丢掉。
+pub fn ensure_table_from_page_plan(slide: &mut SlideBlueprint, page: &PagePlan) {
+    if let Some(table) = page.table.clone() {
+        slide.kind = SlideKind::TableFocus;
+        slide.table = Some(table);
     }
 }
 
@@ -1406,6 +1424,7 @@ pub async fn repair_one_slide(
         )
         .await?;
         ensure_chart_from_page_plan(&mut slide, page_plan);
+        ensure_table_from_page_plan(&mut slide, page_plan);
         ensure_media_from_page_plan(&mut slide, page_plan);
     }
 
@@ -1549,6 +1568,7 @@ mod media_plan_tests {
             page_role: Some("content".to_string()),
             section_number: Some("01".to_string()),
             chart: None,
+            table: None,
             images,
         }
     }
@@ -1624,5 +1644,58 @@ mod media_plan_tests {
             short_caption("Polymarket 竞猜首页真实截图（2026 年 7 月，价格即概率，来源：polymarket.com 首页）"),
             Some("Polymarket 竞猜首页真实截图".to_string())
         );
+    }
+}
+
+#[cfg(test)]
+mod table_plan_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn page() -> PagePlan {
+        serde_json::from_value(json!({
+            "page_id": "3",
+            "section_title": "经营",
+            "page_title": "经营数据",
+            "objective": "展示表格",
+            "key_points": [],
+            "table": {
+                "columns": ["季度", "交付量"],
+                "rows": [["Q1", "12"]],
+                "align": ["left", "right"]
+            }
+        }))
+        .expect("page plan")
+    }
+
+    #[test]
+    fn the_documents_table_overwrites_model_output_and_keeps_the_kind() {
+        let mut slide: SlideBlueprint = serde_json::from_value(json!({
+            "kind": "feature_grid",
+            "title": "经营数据",
+            "cards": [{"title": "卡片", "body": "说明"}],
+            "table": {"columns": ["伪造"], "rows": [["x"]]}
+        }))
+        .expect("slide");
+        ensure_table_from_page_plan(&mut slide, &page());
+        assert_eq!(slide.kind, SlideKind::TableFocus);
+        let table = slide.table.expect("the document table is attached");
+        assert_eq!(table.columns, vec!["季度", "交付量"]);
+        assert_eq!(table.rows, vec![vec!["Q1", "12"]]);
+    }
+
+    #[test]
+    fn pages_without_a_table_are_untouched() {
+        let mut slide: SlideBlueprint = serde_json::from_value(json!({
+            "kind": "feature_grid",
+            "title": "经营数据",
+            "cards": [{"title": "卡片", "body": "说明"}]
+        }))
+        .expect("slide");
+        let mut page = page();
+        page.table = None;
+        ensure_table_from_page_plan(&mut slide, &page);
+        assert_eq!(slide.kind, SlideKind::FeatureGrid);
+        assert!(slide.table.is_none());
     }
 }

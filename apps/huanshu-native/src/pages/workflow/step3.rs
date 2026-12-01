@@ -785,7 +785,9 @@ impl Step3 {
             .unwrap_or("");
         match kind {
             "media" | "spotlight" => MediaInsertMode::Append,
-            "cover" | "overview" | "closing" | "chart_focus" => MediaInsertMode::NewPageAfter,
+            "cover" | "overview" | "closing" | "chart_focus" | "table_focus" => {
+                MediaInsertMode::NewPageAfter
+            }
             _ => MediaInsertMode::Convert,
         }
     }
@@ -2311,6 +2313,7 @@ impl Step3 {
                     "这一页不能插图；插入会在下一页新建一张图文页。"
                 }
                 "chart_focus" => "图表页不能转换；插入会在下一页新建一张图文页。",
+                "table_focus" => "表格页不能转换；插入会在下一页新建一张图文页。",
                 _ => "本页还不是图文版式；插入时会转换本页或在下一页新建。",
             };
             block = block.child(
@@ -2358,7 +2361,7 @@ impl Step3 {
         // 迁进 `media_items`）；封面、目录、结尾与图表页只能「下一页新建」。
         let can_convert = !matches!(
             target_kind.as_str(),
-            "cover" | "overview" | "closing" | "chart_focus" | "media"
+            "cover" | "overview" | "closing" | "chart_focus" | "table_focus" | "media"
         );
         let target_label = self
             .schema
@@ -2897,14 +2900,27 @@ impl Step3 {
                         column = column.child(self.object_block(&draft, &def, locked, window, cx));
                     }
                 }
+                "table" => {
+                    if let Some(mut def) = self
+                        .schema
+                        .object_sections("table_focus")
+                        .iter()
+                        .find(|def| def.key == "table")
+                        .cloned()
+                    {
+                        def.key = format!("elements[{index}].table");
+                        def.label = "表格设置".to_string();
+                        column = column.child(self.object_block(&draft, &def, locked, window, cx));
+                    }
+                }
                 _ => {}
             }
         }
 
         let mut add = div().flex().flex_row().flex_wrap().gap(px(6.0));
         for kind in [
-            "stats", "chart", "cards", "list", "timeline", "steps", "phases", "compare", "swot",
-            "layers", "panels", "media", "example",
+            "stats", "chart", "table", "cards", "list", "timeline", "steps", "phases", "compare",
+            "swot", "layers", "panels", "media", "example",
         ] {
             let weak = cx.weak_entity();
             let kind = kind.to_string();
@@ -3686,6 +3702,7 @@ fn element_label(kind: &str) -> &'static str {
     match kind {
         "stats" => "数字",
         "chart" => "图表",
+        "table" => "表格",
         "cards" => "卡片",
         "list" => "列表",
         "timeline" => "时间线",

@@ -218,6 +218,14 @@ const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../typst/elements/chart.typ"),
     ),
     (
+        "/layouts/table-focus.typ",
+        include_str!("../typst/layouts/table-focus.typ"),
+    ),
+    (
+        "/elements/table.typ",
+        include_str!("../typst/elements/table.typ"),
+    ),
+    (
         "/layouts/stat-board.typ",
         include_str!("../typst/layouts/stat-board.typ"),
     ),
@@ -299,6 +307,7 @@ pub const SUPPORTED_KINDS: &[&str] = &[
     "outcome_grid",
     "center_grid",
     "chart_focus",
+    "table_focus",
     "stat_board",
 ];
 

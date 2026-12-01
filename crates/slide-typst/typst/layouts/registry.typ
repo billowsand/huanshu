@@ -1,5 +1,5 @@
 // Legacy layout registry: `kind` → renderer. The v2 preset adapter reuses
-// these renderers so the 20 existing compositions keep their exact geometry.
+// these renderers so the 21 existing compositions keep their exact geometry.
 
 #import "cover.typ" as cover
 #import "feature-grid.typ" as feature-grid
@@ -20,6 +20,7 @@
 #import "outcome-grid.typ" as outcome-grid
 #import "center-grid.typ" as center-grid
 #import "chart-focus.typ" as chart-focus
+#import "table-focus.typ" as table-focus
 #import "stat-board.typ" as stat-board
 
 #let layouts = (
@@ -42,5 +43,6 @@
   outcome_grid: outcome-grid.render,
   center_grid: center-grid.render,
   chart_focus: chart-focus.render,
+  table_focus: table-focus.render,
   stat_board: stat-board.render,
 )

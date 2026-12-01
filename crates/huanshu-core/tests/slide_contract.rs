@@ -147,6 +147,13 @@ fn generation_uses_form_contracts_including_enums() {
                 .unwrap()
                 .remove("chart");
         }
+        if *kind == SlideKind::TableFocus {
+            // Table data comes from the document's GFM table, never from the model.
+            expected["properties"]
+                .as_object_mut()
+                .unwrap()
+                .remove("table");
+        }
         if *kind == SlideKind::Media {
             // Images and their composition are attached from the page plan, never generated.
             expected["properties"]
