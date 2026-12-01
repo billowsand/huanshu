@@ -259,9 +259,13 @@ pub fn update_project_content(
 }
 
 pub fn update_project_blueprints(conn: &Connection, id: i64, blueprints_json: &str) -> Result<()> {
+    // Every writer stores the v2 wire format; readers project it back to the
+    // legacy fields until P3 (`slide_v2::parse_deck`).
+    let stored = crate::slide_v2::migrate_deck_json(blueprints_json)
+        .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
     conn.execute(
         "UPDATE projects SET blueprints=?1, updated_at=?2 WHERE id=?3",
-        params![blueprints_json, now_ts(), id],
+        params![stored, now_ts(), id],
     )?;
     Ok(())
 }

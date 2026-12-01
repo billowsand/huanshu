@@ -44,6 +44,7 @@ const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../typst/lib/components.typ"),
     ),
     ("/lib/chart.typ", include_str!("../typst/lib/chart.typ")),
+    ("/lib/media.typ", include_str!("../typst/lib/media.typ")),
     (
         "/themes/notes.typ",
         include_str!("../typst/themes/notes.typ"),
@@ -81,24 +82,68 @@ const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../typst/layouts/feature-grid.typ"),
     ),
     (
+        "/elements/cards.typ",
+        include_str!("../typst/elements/cards.typ"),
+    ),
+    (
+        "/elements/cards-grid.typ",
+        include_str!("../typst/elements/cards-grid.typ"),
+    ),
+    (
+        "/elements/cards-outcome.typ",
+        include_str!("../typst/elements/cards-outcome.typ"),
+    ),
+    (
+        "/elements/cards-stack.typ",
+        include_str!("../typst/elements/cards-stack.typ"),
+    ),
+    (
+        "/elements/cards-agenda.typ",
+        include_str!("../typst/elements/cards-agenda.typ"),
+    ),
+    (
+        "/elements/cards-icon.typ",
+        include_str!("../typst/elements/cards-icon.typ"),
+    ),
+    (
         "/layouts/step-flow.typ",
         include_str!("../typst/layouts/step-flow.typ"),
+    ),
+    (
+        "/elements/steps.typ",
+        include_str!("../typst/elements/steps.typ"),
     ),
     (
         "/layouts/compare.typ",
         include_str!("../typst/layouts/compare.typ"),
     ),
     (
+        "/elements/compare.typ",
+        include_str!("../typst/elements/compare.typ"),
+    ),
+    (
         "/layouts/swot.typ",
         include_str!("../typst/layouts/swot.typ"),
+    ),
+    (
+        "/elements/swot.typ",
+        include_str!("../typst/elements/swot.typ"),
     ),
     (
         "/layouts/spotlight.typ",
         include_str!("../typst/layouts/spotlight.typ"),
     ),
     (
+        "/elements/panels.typ",
+        include_str!("../typst/elements/panels.typ"),
+    ),
+    (
         "/layouts/media.typ",
         include_str!("../typst/layouts/media.typ"),
+    ),
+    (
+        "/elements/media.typ",
+        include_str!("../typst/elements/media.typ"),
     ),
     (
         "/layouts/section-intro.typ",
@@ -121,20 +166,40 @@ const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../typst/layouts/timeline.typ"),
     ),
     (
+        "/elements/timeline.typ",
+        include_str!("../typst/elements/timeline.typ"),
+    ),
+    (
         "/layouts/process.typ",
         include_str!("../typst/layouts/process.typ"),
+    ),
+    (
+        "/elements/phases.typ",
+        include_str!("../typst/elements/phases.typ"),
     ),
     (
         "/layouts/split-layers.typ",
         include_str!("../typst/layouts/split-layers.typ"),
     ),
     (
+        "/elements/layers.typ",
+        include_str!("../typst/elements/layers.typ"),
+    ),
+    (
         "/layouts/section-list.typ",
         include_str!("../typst/layouts/section-list.typ"),
     ),
     (
+        "/elements/list.typ",
+        include_str!("../typst/elements/list.typ"),
+    ),
+    (
         "/layouts/focus-example.typ",
         include_str!("../typst/layouts/focus-example.typ"),
+    ),
+    (
+        "/elements/example.typ",
+        include_str!("../typst/elements/example.typ"),
     ),
     (
         "/layouts/outcome-grid.typ",
@@ -149,8 +214,48 @@ const TEMPLATES: &[(&str, &str)] = &[
         include_str!("../typst/layouts/chart-focus.typ"),
     ),
     (
+        "/elements/chart.typ",
+        include_str!("../typst/elements/chart.typ"),
+    ),
+    (
         "/layouts/stat-board.typ",
         include_str!("../typst/layouts/stat-board.typ"),
+    ),
+    (
+        "/elements/stats.typ",
+        include_str!("../typst/elements/stats.typ"),
+    ),
+    (
+        "/lib/elements.typ",
+        include_str!("../typst/lib/elements.typ"),
+    ),
+    (
+        "/frames/registry.typ",
+        include_str!("../typst/frames/registry.typ"),
+    ),
+    (
+        "/frames/full.typ",
+        include_str!("../typst/frames/full.typ"),
+    ),
+    (
+        "/frames/split.typ",
+        include_str!("../typst/frames/split.typ"),
+    ),
+    (
+        "/frames/stack.typ",
+        include_str!("../typst/frames/stack.typ"),
+    ),
+    (
+        "/frames/grid.typ",
+        include_str!("../typst/frames/grid.typ"),
+    ),
+    (
+        "/frames/preset.typ",
+        include_str!("../typst/frames/preset.typ"),
+    ),
+    (
+        "/layouts/registry.typ",
+        include_str!("../typst/layouts/registry.typ"),
     ),
     // Vendored Typst package (see typst/vendor/mitex/typst.toml for provenance;
     // `arrow-handle` in standard.typ is patched locally). Its spec files build

@@ -980,7 +980,14 @@ impl WorkflowPage {
                         let deck: Vec<serde_json::Value> = if blueprints_json.trim().is_empty() {
                             Vec::new()
                         } else {
-                            serde_json::from_str(&blueprints_json).unwrap_or_default()
+                            serde_json::from_str::<serde_json::Value>(&blueprints_json)
+                                .map(|value| {
+                                    huanshu_core::slide_v2::editor_deck(&value)
+                                        .as_array()
+                                        .cloned()
+                                        .unwrap_or_default()
+                                })
+                                .unwrap_or_default()
                         };
                         // 比例兜底链：项目列缺（旧数据、导入过 .keynn 的行）时从牌组第一张推断，
                         // 都没有才 16:9——照抄 16:9 会让宽屏牌组在界面上按 16:9 显示。

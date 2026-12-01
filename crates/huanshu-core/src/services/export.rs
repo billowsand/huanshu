@@ -150,8 +150,12 @@ pub fn prepare_export_values(
         let slides = match (slides, &project) {
             (Some(slides), _) => slides,
             (None, Some(project)) if !project.blueprints_json.trim().is_empty() => {
-                serde_json::from_str(&project.blueprints_json)
-                    .map_err(|e| format!("读取幻灯片失败：{e}"))?
+                let value: serde_json::Value = serde_json::from_str(&project.blueprints_json)
+                    .map_err(|e| format!("读取幻灯片失败：{e}"))?;
+                // Keep v2 pages as they are: a generic `layout + elements[]` page
+                // cannot be represented by the legacy projection. Legacy rows are
+                // migrated at the end of this function.
+                value.as_array().cloned().unwrap_or_default()
             }
             _ => return Err("没有可导出的幻灯片".to_string()),
         };
@@ -211,6 +215,13 @@ pub fn prepare_export_values(
         title: project.as_ref().map(|p| p.name.clone()),
         assets: export_assets(&project_dir, &media_dir, &media_assets),
     };
+    // Every renderer consumes the v2 wire format (`layout + elements[]`). Preset
+    // layouts route through the adapter, so the editor's legacy JSON keeps its
+    // exact geometry; new combinations use the generic frames.
+    let slides = crate::slide_v2::migrate_deck(&serde_json::Value::Array(slides))
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
     Ok((slides, options, theme_fallback))
 }
 
@@ -266,10 +277,15 @@ fn placeholder_slides(slides: &[serde_json::Value]) -> Vec<PlaceholderSlide> {
         .iter()
         .enumerate()
         .filter_map(|(index, slide)| {
-            let kind = slide.get("kind")?.as_str()?;
-            (!slide_typst::SUPPORTED_KINDS.contains(&kind)).then(|| PlaceholderSlide {
+            let layout = slide
+                .get("layout")
+                .and_then(serde_json::Value::as_str)
+                .or_else(|| slide.get("kind").and_then(serde_json::Value::as_str))?;
+            let supported = slide_typst::SUPPORTED_KINDS.contains(&layout)
+                || matches!(layout, "full" | "split" | "stack" | "grid");
+            (!supported).then(|| PlaceholderSlide {
                 index,
-                kind: kind.to_string(),
+                kind: layout.to_string(),
             })
         })
         .collect()

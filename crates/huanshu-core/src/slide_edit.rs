@@ -456,6 +456,10 @@ pub fn move_slide(deck: &[Value], index: usize, dir: i64) -> Option<DeckEdit> {
 /// Shared structural validation for both form and JSON editing. Invalid input remains
 /// in the draft so it can be repaired; applying/saving is blocked until the errors are fixed.
 pub fn semantic_errors(schema: &EditorSchema, value: &Value) -> Vec<String> {
+    // v2 pages (`layout + elements[]`) are validated by the element contract.
+    if crate::slide_v2::is_v2(value) {
+        return crate::slide_v2::problems(value);
+    }
     let mut errors = crate::slide_contract::errors(schema, value, false);
     if value.get("kind").and_then(Value::as_str) == Some("chart_focus")
         && value.get("chart").map_or(true, Value::is_null)

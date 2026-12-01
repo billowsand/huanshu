@@ -391,6 +391,10 @@ pub fn import_project(
     }
 
     let blueprints_json_str = remap_media_refs_in_json(&blueprints_json_str, &media_id_map)?;
+    // Normalize to the v2 wire format on the way in; old `.keynn` files stay v1
+    // on disk and are migrated here.
+    let blueprints_json_str = crate::slide_v2::migrate_deck_json(&blueprints_json_str)
+        .map_err(|e| e.to_string())?;
 
     db::update_project_blueprints(&*db, project_id, &blueprints_json_str)
         .map_err(|e| e.to_string())?;

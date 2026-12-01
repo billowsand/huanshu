@@ -51,7 +51,7 @@ use huanshu_core::media_placement::{self, MediaInsertMode, MediaItemInput};
 use huanshu_core::preview::PreviewOptions;
 use huanshu_core::services::generation;
 use huanshu_core::slide_edit;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::{parse_aspect, ProjectModel, WorkflowPage};
 use crate::icons::carbon;
@@ -717,6 +717,40 @@ impl Step3 {
         }
         self.kind_picker = None;
         cx.notify();
+    }
+
+    /// 新建一页 v2 元素组合页（插入到当前页之后，沿用章节号与比例）。
+    fn insert_combo_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editing_locked(cx) {
+            return;
+        }
+        let deck = self.deck(cx);
+        let active = self.active(cx);
+        let mut page = json!({
+            "schema": 2,
+            "layout": "full",
+            "title": "新页面",
+            "elements": [default_element("list")]
+        });
+        if let Some(previous) = deck.get(active) {
+            if let Some(section) = previous.get("section") {
+                page["section"] = section.clone();
+            }
+            if let Some(aspect) = previous.get("aspect_ratio") {
+                page["aspect_ratio"] = aspect.clone();
+            }
+        }
+        let at = active + 1;
+        let mut deck = deck;
+        deck.insert(at.min(deck.len()), page);
+        self.commit(deck, at, false, window, cx);
+        self.draft = current_page(&self.model, cx);
+        self.has_unsaved = false;
+        self.bump_form();
+        self.preview.reset(cx);
+        self.preview_dirty = true;
+        self.reset_chart(cx);
+        self.refresh_json_text(cx);
     }
 
     // ── 页面素材（插入 / 删除 / 排序 / 拆页） ───────────────────────────────
@@ -2604,11 +2638,203 @@ impl Step3 {
     }
 
     /// 右栏表单（顺序与文案逐字照原版 `Step3Editor.vue` 的模板）。
+    /// v2 pages (`layout + elements[]`) use a lightweight structure editor:
+    /// layout chips, page fields and element cards; element payloads are edited
+    /// in the advanced JSON panel below.
+    fn render_v2_form(
+        &mut self,
+        draft: Value,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let c = cx.studio().colors;
+        let locked = self.editing_locked(cx);
+        let mut column = div().flex().flex_col().gap(px(14.0));
+
+        column = column.child(group_label("页面骨架", cx));
+        let mut chips = div().flex().flex_row().gap(px(6.0));
+        for (id, label) in [
+            ("full", "整页"),
+            ("split", "左右"),
+            ("stack", "上下"),
+            ("grid", "宫格"),
+        ] {
+            let weak = cx.weak_entity();
+            let id = id.to_string();
+            chips = chips.child(widgets::small(
+                widgets::ghost_button(format!("v2-layout-{id}"), label)
+                    .disabled(locked)
+                    .on_click(move |_event, _window, cx: &mut App| {
+                        let id = id.clone();
+                        let _ = weak.update(cx, |this, cx| {
+                            let Some(mut draft) = this.draft.clone() else {
+                                return;
+                            };
+                            // `grid` only has `cell`; the other frames place by `main`.
+                            let slot = if id == "grid" { "cell" } else { "main" };
+                            let id = id.clone();
+                            draft["layout"] = Value::String(id);
+                            if let Some(elements) =
+                                draft.get_mut("elements").and_then(Value::as_array_mut)
+                            {
+                                for element in elements {
+                                    if let Some(object) = element.as_object_mut() {
+                                        object.insert("slot".into(), Value::String(slot.into()));
+                                    }
+                                }
+                            }
+                            this.apply_draft_edit(Some(draft), cx);
+                        });
+                    }),
+            ));
+        }
+        column = column.child(chips);
+
+        for (key, label, placeholder) in [
+            ("title", "标题", "一句话标题"),
+            ("subtitle", "副标题", "补充一句上下文"),
+            ("section", "章节号", "03"),
+            ("footer", "页脚", "数据来源 / 备注"),
+            ("takeaway", "每页落点", "一句话结论"),
+        ] {
+            let field = EditorField {
+                key: key.to_string(),
+                label: label.to_string(),
+                field_type: "text".to_string(),
+                placeholder: Some(placeholder.to_string()),
+                rows: None,
+                options: None,
+            };
+            column = column.child(self.field_card(&field, key, &draft, locked, window, cx));
+        }
+
+        let elements = draft
+            .get("elements")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        column = column.child(group_label(&format!("元素（{}）", elements.len()), cx));
+        for (index, element) in elements.iter().enumerate() {
+            let kind = element
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or("?")
+                .to_string();
+            let slot = element
+                .get("slot")
+                .and_then(Value::as_str)
+                .unwrap_or("main")
+                .to_string();
+            let variant = element
+                .get("variant")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let (up, down, del) = (cx.weak_entity(), cx.weak_entity(), cx.weak_entity());
+            let row = widgets::paper_card(cx)
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .p(px(8.0))
+                .child(carbon("draggable"))
+                .child(
+                    div()
+                        .flex_1()
+                        .text_size(px(12.5))
+                        .text_color(c.text)
+                        .child(format!("{} · {}", element_label(&kind), slot)),
+                )
+                .child(widgets::small(
+                    widgets::ghost_button(format!("v2-up-{index}"), "上移")
+                        .disabled(locked)
+                        .on_click(move |_event, _window, cx: &mut App| {
+                            let _ = up.update(cx, |this, cx| {
+                                this.move_item("elements", index, -1, cx)
+                            });
+                        }),
+                ))
+                .child(widgets::small(
+                    widgets::ghost_button(format!("v2-down-{index}"), "下移")
+                        .disabled(locked)
+                        .on_click(move |_event, _window, cx: &mut App| {
+                            let _ = down.update(cx, |this, cx| {
+                                this.move_item("elements", index, 1, cx)
+                            });
+                        }),
+                ))
+                .child(widgets::small(
+                    widgets::ghost_button(format!("v2-del-{index}"), "删除")
+                        .disabled(locked)
+                        .on_click(move |_event, _window, cx: &mut App| {
+                            let _ = del.update(cx, |this, cx| {
+                                this.remove_item("elements", index, cx)
+                            });
+                        }),
+                ));
+            column = column.child(row);
+            // Reuse the legacy per-kind list forms for the element payload; the
+            // paths point into `elements[i]`, so add/remove/move keep working.
+            if let Some((form_kind, section_key, field)) =
+                element_form_spec(&kind, variant.as_deref())
+            {
+                if let Some(def) = self
+                    .schema
+                    .list_sections(form_kind)
+                    .iter()
+                    .find(|def| def.key == section_key)
+                    .cloned()
+                {
+                    let path = format!("elements[{index}].{field}");
+                    column = column.child(self.list_block(
+                        &draft, &path, &def, None, locked, window, cx,
+                    ));
+                }
+            }
+        }
+
+        let mut add = div().flex().flex_row().flex_wrap().gap(px(6.0));
+        for kind in [
+            "stats", "chart", "cards", "list", "timeline", "steps", "phases", "compare", "swot",
+            "layers", "panels", "media", "example",
+        ] {
+            let weak = cx.weak_entity();
+            let kind = kind.to_string();
+            add = add.child(widgets::small(
+                widgets::ghost_button(
+                    format!("v2-add-{kind}"),
+                    &format!("+ {}", element_label(&kind)),
+                )
+                .disabled(locked)
+                .on_click(move |_event, _window, cx: &mut App| {
+                    let item = default_element(&kind);
+                    let _ = weak.update(cx, |this, cx| {
+                        let Some(draft) = this.draft.clone() else {
+                            return;
+                        };
+                        let updated = slide_edit::add_item(&draft, "elements", &item);
+                        this.apply_draft_edit(updated, cx);
+                    });
+                }),
+            ));
+        }
+        column = column.child(add);
+
+        column
+            .child(hint_text(
+                "元素内容在下方「高级 JSON」里编辑；保存前需通过 v2 契约。",
+                cx,
+            ))
+            .into_any_element()
+    }
+
     fn render_form(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let c = cx.studio().colors;
         let Some(draft) = self.draft.clone() else {
             return hint_text("这一页还没有内容", cx).into_any_element();
         };
+        if draft.get("layout").is_some() && draft.get("elements").is_some() {
+            return self.render_v2_form(draft, window, cx);
+        }
         let kind = draft
             .get("kind")
             .and_then(Value::as_str)
@@ -3336,6 +3562,104 @@ fn issue_stack_hint(draft: &Value, path: &str) -> String {
 }
 
 /// 分组标题（原版 `.ej-label`）。
+fn element_label(kind: &str) -> &'static str {
+    match kind {
+        "stats" => "数字",
+        "chart" => "图表",
+        "cards" => "卡片",
+        "list" => "列表",
+        "timeline" => "时间线",
+        "steps" => "步骤",
+        "phases" => "阶段",
+        "compare" => "对照",
+        "swot" => "四象限",
+        "layers" => "分层",
+        "panels" => "面板",
+        "media" => "图片",
+        "example" => "例证",
+        _ => "元素",
+    }
+}
+
+/// A valid, minimal element so `problems` only complains about content the
+/// user has not filled in yet.
+fn default_element(kind: &str) -> Value {
+    match kind {
+        "stats" => json!({"type": "stats", "slot": "main", "stats": [
+            {"value": "42", "unit": "%", "label": "关键指标", "tone": "blue"}
+        ]}),
+        "chart" => json!({"type": "chart", "slot": "main", "chart": {
+            "type": "bar", "title": "图表标题",
+            "data": [{"x": "A", "y": 10}, {"x": "B", "y": 20}],
+            "encoding": {"x": "x", "y": "y"}, "source": "user_input"
+        }}),
+        "cards" => json!({"type": "cards", "slot": "main", "variant": "grid", "cards": [
+            {"title": "卡片标题", "body": "一句话说明", "tone": "blue"}
+        ]}),
+        "list" => json!({"type": "list", "slot": "main", "variant": "bullets", "items": [
+            {"title": "要点", "body": "说明"}
+        ]}),
+        "timeline" => json!({"type": "timeline", "slot": "main", "events": [
+            {"date": "第 1 周", "title": "里程碑", "body": "说明"}
+        ]}),
+        "steps" => json!({"type": "steps", "slot": "main", "direction": "horizontal", "steps": [
+            {"title": "步骤", "body": "说明"}
+        ]}),
+        "phases" => json!({"type": "phases", "slot": "main", "phases": [
+            {"phase": "Phase 1", "title": "阶段", "steps": [{"label": "动作", "desc": "说明"}]}
+        ]}),
+        "compare" => json!({"type": "compare", "slot": "main",
+            "left": {"title": "左侧", "items": [{"label": "A"}]},
+            "right": {"title": "右侧", "items": [{"label": "B"}]}
+        }),
+        "swot" => json!({"type": "swot", "slot": "main", "quadrants": [
+            {"key": "strengths", "title": "优势", "items": ["要点"]},
+            {"key": "weaknesses", "title": "劣势", "items": ["要点"]},
+            {"key": "opportunities", "title": "机会", "items": ["要点"]},
+            {"key": "threats", "title": "威胁", "items": ["要点"]}
+        ]}),
+        "layers" => json!({"type": "layers", "slot": "main", "layers": [
+            {"title": "层", "meta": "说明", "tone": "blue"}
+        ]}),
+        "panels" => json!({"type": "panels", "slot": "main", "panels": [
+            {"title": "面板", "kind": "text", "body": "说明"}
+        ]}),
+        "media" => json!({"type": "media", "slot": "main", "media_items": []}),
+        "example" => json!({"type": "example", "slot": "main",
+            "title": "例证", "body": "说明", "ranking": []
+        }),
+        _ => json!({"type": "list", "slot": "main", "variant": "bullets", "items": []}),
+    }
+}
+
+fn element_form_spec(
+    kind: &str,
+    variant: Option<&str>,
+) -> Option<(&'static str, &'static str, &'static str)> {
+    match kind {
+        "cards" => Some(match variant.unwrap_or("grid") {
+            "outcome" => ("outcome_grid", "cards", "cards"),
+            "stack" => ("issue_stack", "cards", "cards"),
+            "agenda" => ("section_intro", "cards", "cards"),
+            "icon" => ("center_grid", "center_items", "cards"),
+            _ => ("feature_grid", "cards", "cards"),
+        }),
+        "stats" => Some(("stat_board", "stats", "stats")),
+        "list" => Some(if variant == Some("numbered") {
+            ("section_list", "list_items", "items")
+        } else {
+            ("chart_focus", "points", "items")
+        }),
+        "timeline" => Some(("timeline", "timeline_events", "events")),
+        "steps" => Some(("step_flow", "steps", "steps")),
+        "phases" => Some(("process", "phases", "phases")),
+        "layers" => Some(("split_layers", "layers", "layers")),
+        "panels" => Some(("spotlight", "panels", "panels")),
+        "example" => Some(("focus_example", "ranking", "ranking")),
+        _ => None,
+    }
+}
+
 fn group_label(text: &str, cx: &App) -> Div {
     div()
         .text_size(px(11.5))
@@ -3746,17 +4070,40 @@ impl Render for Step3 {
                     .border_t_1()
                     .border_color(c.border)
                     .child(
-                        widgets::ghost_button("new-slide", "新建幻灯片")
-                            .icon(carbon("add"))
-                            .disabled(locked)
-                            .on_click({
-                                let weak = cx.weak_entity();
-                                move |_event, window, cx: &mut App| {
-                                    let _ = weak.update(cx, |this, cx| {
-                                        this.open_kind_picker(KindPickerMode::Add, window, cx)
-                                    });
-                                }
-                            }),
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.0))
+                            .child(
+                                widgets::ghost_button("new-slide", "新建幻灯片")
+                                    .icon(carbon("add"))
+                                    .disabled(locked)
+                                    .on_click({
+                                        let weak = cx.weak_entity();
+                                        move |_event, window, cx: &mut App| {
+                                            let _ = weak.update(cx, |this, cx| {
+                                                this.open_kind_picker(
+                                                    KindPickerMode::Add,
+                                                    window,
+                                                    cx,
+                                                )
+                                            });
+                                        }
+                                    }),
+                            )
+                            .child(
+                                widgets::ghost_button("new-combo", "新建组合页")
+                                    .icon(carbon("add"))
+                                    .disabled(locked)
+                                    .on_click({
+                                        let weak = cx.weak_entity();
+                                        move |_event, window, cx: &mut App| {
+                                            let _ = weak.update(cx, |this, cx| {
+                                                this.insert_combo_page(window, cx)
+                                            });
+                                        }
+                                    }),
+                            ),
                     ),
             );
 

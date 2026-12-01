@@ -156,8 +156,9 @@ fn verify_and_render(
     projects::update_project_blueprints(state, id, serde_json::to_string(&values)?)
         .map_err(|e| anyhow!(e))?;
     let stored = projects::get_project(state, id).map_err(|e| anyhow!(e))?;
+    let stored_value: Value = serde_json::from_str(&stored.blueprints_json)?;
     ensure!(
-        serde_json::from_str::<Vec<Value>>(&stored.blueprints_json)? == values,
+        huanshu_core::slide_v2::deck_to_legacy(&stored_value) == json!(values),
         "storage round trip differs"
     );
     write(&out.join("final-deck.json"), &json!(values))?;

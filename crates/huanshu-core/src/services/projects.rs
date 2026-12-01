@@ -50,14 +50,23 @@ pub fn update_project_blueprints(
         .map_err(|error| format!("幻灯片 JSON 无效：{error}"))?;
     let schema = crate::editor_schema::editor_schema();
     for (i, slide) in slides.iter().enumerate() {
-        let errors = crate::slide_edit::semantic_errors(&schema, slide);
+        let errors = if crate::slide_v2::is_v2(slide) {
+            crate::slide_v2::problems(slide)
+        } else {
+            crate::slide_edit::semantic_errors(&schema, slide)
+        };
         if !errors.is_empty() {
             return Err(format!("第 {} 页：{}", i + 1, errors.join("；")));
         }
     }
     let st = state.lock().unwrap();
     let db = st.db.lock().unwrap();
-    db::update_project_blueprints(&*db, id, &blueprints_json).map_err(|e| e.to_string())
+    // Storage is v2 (`layout + elements[]`); the editor keeps submitting the
+    // legacy shape until P3, so migrate on write. The validation above ran on
+    // the user's input, before the projection.
+    let stored = crate::slide_v2::migrate_deck_json(&blueprints_json)
+        .map_err(|e| format!("幻灯片 JSON 无效：{e}"))?;
+    db::update_project_blueprints(&*db, id, &stored).map_err(|e| e.to_string())
 }
 
 /// Deletes the project and the media files it owned. Files that are already gone
@@ -107,7 +116,7 @@ pub fn open_project(state: &SharedState, id: i64) -> Result<Project> {
         db::get_project(&*db, id).map_err(|e| e.to_string())?
     };
     let blueprints: Vec<SlideBlueprint> =
-        serde_json::from_str(&project.blueprints_json).unwrap_or_default();
+        crate::slide_v2::parse_deck(&project.blueprints_json).unwrap_or_default();
     st.blueprints = blueprints;
     st.active_project_id = Some(id);
     Ok(project)
@@ -213,7 +222,8 @@ mod tests {
         assert!(error.contains("image"), "{error}");
         let saved: serde_json::Value =
             serde_json::from_str(&get_project(&state, id).unwrap().blueprints_json).unwrap();
-        assert_eq!(saved, good);
+        // Storage is v2; the editor-facing shape is the legacy projection.
+        assert_eq!(crate::slide_v2::deck_to_legacy(&saved), good);
         let result = crate::services::export::prepare_export_values(
             &state,
             Some(id),
@@ -222,6 +232,59 @@ mod tests {
         );
         assert!(result.err().unwrap().contains("image"));
     }
+    #[test]
+    fn v2_combination_pages_save_and_prepare_for_export() {
+        let state = test_state();
+        let id = create_project(&state, "组合测试".into(), "# 标题".into()).unwrap();
+        let deck = serde_json::json!([{
+            "schema": 2,
+            "layout": "split",
+            "title": "图表 + 解读",
+            "elements": [
+                {
+                    "type": "chart",
+                    "slot": "main",
+                    "chart": {
+                        "type": "bar",
+                        "title": "季度",
+                        "data": [{"quarter": "Q1", "value": 12}],
+                        "encoding": {"x": "quarter", "y": "value"},
+                        "source": "user_input"
+                    }
+                },
+                {
+                    "type": "list",
+                    "slot": "side",
+                    "variant": "bullets",
+                    "items": [{"title": "增长", "body": "环比上升。"}]
+                }
+            ]
+        }]);
+        update_project_blueprints(&state, id, deck.to_string()).unwrap();
+
+        let stored: serde_json::Value =
+            serde_json::from_str(&get_project(&state, id).unwrap().blueprints_json).unwrap();
+        assert_eq!(stored[0]["layout"], serde_json::json!("split"));
+        assert!(
+            stored[0].get("kind").is_none(),
+            "v2 pages must not grow a kind on the way to storage"
+        );
+
+        let (slides, _, _) =
+            crate::services::export::prepare_export_values(&state, Some(id), None, None).unwrap();
+        assert_eq!(slides.len(), 1);
+        assert_eq!(slides[0]["layout"], serde_json::json!("split"));
+
+        let bad = serde_json::json!([{
+            "schema": 2,
+            "layout": "full",
+            "title": "坏页",
+            "elements": [{"type": "cards", "slot": "main", "cards": []}]
+        }]);
+        let error = update_project_blueprints(&state, id, bad.to_string()).unwrap_err();
+        assert!(error.contains("cards"), "{error}");
+    }
+
     use crate::state::AppState;
 
     /// 临时目录 + `db::open`（建好 schema）+ 最小状态，不碰真实数据目录。

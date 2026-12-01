@@ -1117,7 +1117,13 @@ impl GenerationStore {
 
     /// 原版 `loadFromJson(json)`。解析失败与原版一样静默忽略。
     pub fn load_from_deck(&mut self, json: &str) {
-        let Ok(parsed) = serde_json::from_str::<Vec<Value>>(json) else {
+        // Stored decks are v2 (`layout + elements[]`); the editor/store still
+        // work on the legacy flat shape until P3.
+        let Ok(value) = serde_json::from_str::<Value>(json) else {
+            return;
+        };
+        let legacy = huanshu_core::slide_v2::deck_to_legacy(&value);
+        let Some(parsed) = legacy.as_array().cloned() else {
             return;
         };
         self.version += 1;

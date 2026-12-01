@@ -405,6 +405,36 @@ LLM 回复即使不是合法 JSON（实测出现过单引号字符串），`cand
 - 旧 `spotlight` 的 `image` / `images` 原样保留、原样渲染；把 spotlight 转成 `media` 时，两者迁入 `media_items`。
 - 素材库删除不会自动改牌组：导出/预览会显示缺图占位并报告，避免静默改用户内容。
 
+## 元素层（Typst，P1 已落地）
+
+版式不再直接画卡片、时间线、图表等，而是调用 `crates/slide-typst/typst/elements/` 里的元素渲染器：
+
+- 元素签名 `render(ctx, el, width, height)`，过渡期部分元素多一个 `f`（页面 fit 因子，P2/P3 收口）；
+  元素只画自己矩形内的内容，**不画页头、页脚、章节号、结论带**，也不发分页。
+- `typst/lib/elements.typ` 是「类型 id → render」的注册表（`known` / `render`），`main.typ` 引入它以强制编译校验；
+  新增元素要同时在注册表、`slide-typst/src/lib.rs` 的 `TEMPLATES` 登记，并补 `fixtures/`。
+- `cards` 是唯一带 variant 的元素：`grid` / `outcome` / `stack` / `agenda` / `icon`，分文件在 `elements/cards-*.typ`。
+- `typst/lib/media.typ` 是图片占位 / `contained` / `tile-grid` 的唯一实现（原先 chart、media、spotlight 各一份）。
+- 版式自己的页面骨架、页头、页脚、结论带仍由布局画；`P3` 会把这些收进 `typst/frames/`，届时元素容器才由
+  `layout + elements[]` 驱动。
+- `typst/frames/`（P3 起）：`full` / `split` / `stack` / `grid` 四个内容骨架，`registry.typ` 是 layout → render 表；
+  `main.typ` **先看 `slide.layout`**（v2）再看旧的 `slide.kind`。分栏比例按元素类型决定（chart/media 主区 7/12，
+  stats/media/list 的上下带 0.28/0.4/0.35）。新增骨架要同时登记 `frames/registry.typ` 与 `slide-typst/src/lib.rs`
+  的 `TEMPLATES`，并在 `tests/fixtures/v2-combos.json` 补一页。
+- **20 个预设就是 20 个命名骨架**：`migrate` 写 `layout: <kind>`，`frames/preset.typ` 把元素还原成扁平字段后调用
+  `layouts/registry.typ` 里的旧版式；导出/预览已统一走 v2（`prepare_export_values` 最后 `migrate_deck`）。
+  像素回归在 `crates/huanshu-core/tests/slide_v2_render.rs`：迁移前后逐页 PNG 字节相等。
+  `content-load` 跳过 `schema/layout/type/slot/variant`，`elements` 只按子项计数，保证迁移不改变字号。
+- **存储已是 v2**（`crates/huanshu-core/src/slide_v2.rs`）：`db::update_project_blueprints` 统一把 v1 迁成
+  `layout + elements[]` 再落库；读侧一律用 `slide_v2::parse_deck`（或 `deck_to_legacy`）投回扁平字段。
+  `SlideBlueprint::Serialize` 仍是 v1 投影（编辑器、Typst、事件、`get_blueprints` 都还读它），P3 再切。
+  新增/修改版式字段时两边都要过：v2 元素在 `slide_v2::migrate`，v1 扁平字段在 `editor_schema`。
+  映射有逐页往返测试：`to_legacy(migrate(x)) == x`（`fixtures/all-layout-blueprints.json`）。
+- **编辑器（P3 最小版）**：`slide_v2::editor_deck` 在加载时把预设 v2 页投回旧表单、通用 `layout + elements[]` 页
+  原样保留；第三步检测到 `layout/elements` 就走 `render_v2_form`（骨架 chips、页面字段、元素上移/下移/删除、
+  13 种元素「+ 添加」、payload 在高级 JSON 里编辑）。侧栏「新建组合页」插入一页 `full + list`。
+  保存/应用与服务端都用 `slide_v2::problems`；`update_project_blueprints` 同时接受 v1 与 v2。
+
 ## 幻灯片字号体系（`type-sizes` / `--type-scale`）
 
 幻灯片只由 Typst 渲染，字号体系在 `crates/slide-typst/typst/lib/base.typ`（它移植自已删除的 Vue 版 `--type-scale`）：

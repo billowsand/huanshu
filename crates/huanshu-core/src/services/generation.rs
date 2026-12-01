@@ -386,7 +386,7 @@ fn run_deck(conn: &Connection, run: &GenerationRun) -> Result<Vec<SlideBlueprint
         return Err("该生成不属于任何项目，读不到牌组".to_string());
     };
     let project = db::get_project(conn, project_id).map_err(|e| e.to_string())?;
-    Ok(serde_json::from_str(&project.blueprints_json).unwrap_or_default())
+    Ok(crate::slide_v2::parse_deck(&project.blueprints_json).unwrap_or_default())
 }
 
 /// The deck a project's **latest** generation produced, addressed by the project it
@@ -1965,6 +1965,8 @@ mod tests {
             let st = state.lock().unwrap();
             let conn = st.db.lock().unwrap();
             let mut deck = five_slide_deck("甲");
+            // `media_items` only survives the v2 projection on a media page.
+            deck[2]["kind"] = json!("media");
             deck[2]["media_items"] = json!([{ "reference": "media:1", "caption": "架构图" }]);
             db::update_project_blueprints(&conn, a, &deck.to_string()).unwrap();
         }

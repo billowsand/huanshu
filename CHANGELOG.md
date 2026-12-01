@@ -8,6 +8,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### 新增
+- **幻灯片元素层与版式解耦**：一页改为「页面字段 + `layout` + `elements[]`」。13 类元素
+  （`stats` / `chart` / `media` / `cards` 五种 variant / `list` / `timeline` / `steps` / `phases` /
+  `compare` / `swot` / `layers` / `panels` / `example`）各自有独立的 Typst 渲染器与 v2 契约；
+  四个内容骨架 `full` / `split` / `stack` / `grid` 负责把元素串起来，20 个旧版式保留为命名骨架。
+- **v2 数据模型与无损迁移**：`slide_v2` 模块提供 v1↔v2 互转、整副迁移与 v2 契约；数据库统一存
+  `layout + elements[]`，读侧自动投回旧扁平字段。20 页 fixture 迁移前后渲染逐页 PNG 字节相等。
+- **编辑器元素组合**：第三步可新建「组合页」，切换骨架、增删/上移下移元素、编辑 13 种元素的列表表单；
+  `chart` / `compare` / `swot` / `media` 的 payload 仍走高级 JSON。v2 页可直接保存、预览、导出。
+- `v2-combos.json` 组合 fixture：整幅卡片、图表+解读、数字+图表、四宫格数字。
+
+### 变更
+- 导出、缩略图、演示、编辑器预览统一走 v2（`prepare_export_values` 末尾 `migrate_deck`）。
+- `content-load` 跳过 `schema/layout/type/slot/variant`，`elements` 只按子项计数，迁移不改变字号。
+- 元素渲染器拆到 `typst/elements/`，图片占位/contain/宫格合并到 `typst/lib/media.typ`。
+- 预先保留的 20 个版式不再直接绑定字段：`frames/preset.typ` 从元素还原扁平字段后复用旧版式。
+
+### 未做（按「先预设、编辑器自由组合」的确认）
+- 生成端仍产出 20 个预设（落库前迁成 v2），尚未让模型直接规划元素组合。
+- 元素专用表单尚未覆盖 `chart` / `compare` / `swot` / `media`（用高级 JSON 编辑）。
+
+### 新增（既有）
 - **数字看板版式 `stat_board`**：一页由 3-6 个数字撑起（左大数字、右说明/出处，块按页面高度拉伸，
   16:9 两列、32:9 两列、48:9 三列）。`SlideBlueprint.stats` 承载 `value / unit / label / note / tone / icon`，
   值必须是数字（`normalize` 丢弃名称、编号类伪数字）。生成侧 `is_figure_page` 把「要点多数是数字、无配图、

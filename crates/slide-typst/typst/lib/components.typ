@@ -445,6 +445,6 @@
   radius: 4 * px,
   align(center, {
     txt(ctx, "caption", ctx.ty.meta, 1.5, "Typst 版式尚未实现", fill: ctx.theme.muted)
-    txt(ctx, "code", ctx.ty.body, 1.5, "kind: " + str(slide.kind))
+    txt(ctx, "code", ctx.ty.body, 1.5, "kind: " + str(slide.at("kind", default: slide.at("layout", default: "?"))))
   }),
 )))

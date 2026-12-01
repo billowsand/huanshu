@@ -6,32 +6,15 @@
 
 #import "lib/base.typ": *
 #import "lib/components.typ": frame-inset, unsupported-page
+#import "lib/elements.typ" as elements
+#import "frames/registry.typ" as frames
 #import "themes/notes.typ" as notes
 #import "themes/light-terminal.typ" as light-terminal
 #import "themes/light-editorial.typ" as light-editorial
 #import "themes/dark-terminal.typ" as dark-terminal
 #import "themes/dark-yellow.typ" as dark-yellow
 #import "themes/dark-blue.typ" as dark-blue
-#import "layouts/cover.typ" as cover
-#import "layouts/feature-grid.typ" as feature-grid
-#import "layouts/step-flow.typ" as step-flow
-#import "layouts/compare.typ" as compare
-#import "layouts/swot.typ" as swot
-#import "layouts/spotlight.typ" as spotlight
-#import "layouts/media.typ" as media
-#import "layouts/section-intro.typ" as section-intro
-#import "layouts/issue-stack.typ" as issue-stack
-#import "layouts/closing.typ" as closing
-#import "layouts/overview.typ" as overview
-#import "layouts/timeline.typ" as timeline
-#import "layouts/process.typ" as process
-#import "layouts/split-layers.typ" as split-layers
-#import "layouts/section-list.typ" as section-list
-#import "layouts/focus-example.typ" as focus-example
-#import "layouts/outcome-grid.typ" as outcome-grid
-#import "layouts/center-grid.typ" as center-grid
-#import "layouts/chart-focus.typ" as chart-focus
-#import "layouts/stat-board.typ" as stat-board
+#import "layouts/registry.typ": layouts
 
 #let deck = json("deck.json")
 
@@ -46,29 +29,6 @@
   "dark-blue": dark-blue,
 )
 #let theme-module = themes.at(deck.at("theme", default: "light-notes"), default: notes)
-
-#let layouts = (
-  cover: cover.render,
-  feature_grid: feature-grid.render,
-  step_flow: step-flow.render,
-  compare: compare.render,
-  swot: swot.render,
-  spotlight: spotlight.render,
-  media: media.render,
-  section_intro: section-intro.render,
-  issue_stack: issue-stack.render,
-  closing: closing.render,
-  overview: overview.render,
-  timeline: timeline.render,
-  process: process.render,
-  split_layers: split-layers.render,
-  section_list: section-list.render,
-  focus_example: focus-example.render,
-  outcome_grid: outcome-grid.render,
-  center_grid: center-grid.render,
-  chart_focus: chart-focus.render,
-  stat_board: stat-board.render,
-)
 
 #let canvas = canvas-sizes.at(deck.at("aspect_ratio", default: "ratio_16x9"), default: canvas-sizes.ratio_16x9)
 // Ultra-wide canvases keep a 16:9 page height while doubling / tripling the
@@ -131,7 +91,12 @@
     // Image reference → (path, width, height, vector); see src/assets.rs.
     assets: deck.at("assets", default: (:)),
   )
-  let render = layouts.at(slide.kind, default: none)
+  let frame = if slide.at("layout", default: none) != none {
+    frames.frames.at(slide.layout, default: none)
+  } else { none }
+  let render = if frame != none { frame } else {
+    layouts.at(slide.at("kind", default: ""), default: none)
+  }
   // A real page folio, outside the content area, shared by every editorial layout.
   if theme-module.theme.family == "editorial" {
     place(top + left, dy: (canvas.h - frame-inset.top - 32) * px, block(

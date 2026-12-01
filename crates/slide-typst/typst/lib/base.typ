@@ -21,6 +21,10 @@
 #let load-skip-keys = (
   "kind", "aspect_ratio", "tone", "icon", "label_tone", "footer_tone",
   "chart", "media_items",
+  // v2 wire format: element scaffolding is not typographic content, and the
+  // `elements` array is counted by its children (no per-element overhead), so
+  // a migrated page gets exactly the same type scale as its v1 original.
+  "schema", "layout", "type", "slot", "variant",
 )
 
 // LaTeX math (`$...$` / `$$...$$`) reaches templates already converted to Typst
@@ -42,7 +46,12 @@
     value
       .pairs()
       .filter(((key, _)) => key not in load-skip-keys)
-      .map(((_, child)) => content-load(child))
+      .map(((key, child)) => if key == "elements" {
+        // Element payloads count as content; the container itself does not.
+        child.map(content-load).sum(default: 0)
+      } else {
+        content-load(child)
+      })
       .sum(default: 0)
   } else {
     0

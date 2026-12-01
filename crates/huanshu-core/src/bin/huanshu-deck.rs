@@ -356,7 +356,7 @@ fn run(config: Config) -> Result<()> {
     let project_id =
         storage::import_project(&state, bytes, None).map_err(|e| anyhow::anyhow!(e))?;
     let project = projects::get_project(&state, project_id).map_err(|e| anyhow::anyhow!(e))?;
-    let typed: Vec<SlideBlueprint> = serde_json::from_str(&project.blueprints_json)?;
+    let typed: Vec<SlideBlueprint> = huanshu_core::slide_v2::parse_deck(&project.blueprints_json)?;
     let (export_slides, options, theme_fallback) =
         export::prepare_export_values(&state, Some(project_id), None, Some(config.theme.clone()))
             .map_err(|e| anyhow::anyhow!(e))?;

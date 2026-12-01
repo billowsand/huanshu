@@ -42,6 +42,17 @@ fn fixture_deck_renders_one_page_per_slide_without_overflow() {
 }
 
 #[test]
+fn v2_combination_fixture_renders_every_frame() {
+    let deck = load("tests/fixtures/v2-combos.json");
+    let rendered = render(&deck, &ExportOptions::default());
+    assert!(
+        rendered.overflows.is_empty(),
+        "v2 combinations overflowed: {:?}",
+        rendered.overflows
+    );
+}
+
+#[test]
 fn fixture_covers_every_supported_kind() {
     let deck = load("../../fixtures/all-layout-blueprints.json");
     for kind in SUPPORTED_KINDS {

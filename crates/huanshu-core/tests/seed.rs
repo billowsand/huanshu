@@ -211,7 +211,7 @@ fn the_failed_run_demo_serves_the_board_detail_and_retry_dialog() {
     // 牌组：可反序列化，页数对得上，看板条目数 = 内容页数（封面、目录、结尾不算）。
     let project = projects::get_project(state, seeded.id).expect("读项目");
     let deck: Vec<SlideBlueprint> =
-        serde_json::from_str(&project.blueprints_json).expect("牌组可反序列化");
+        huanshu_core::slide_v2::parse_deck(&project.blueprints_json).expect("牌组可反序列化");
     assert_eq!(deck.len(), seeded.pages);
     assert_eq!(deck[0].kind, SlideKind::Cover);
     assert_eq!(deck.last().unwrap().kind, SlideKind::Closing);
@@ -298,7 +298,7 @@ fn the_long_deck_has_sixty_distinct_content_pages() {
 
     let project = projects::get_project(state, seeded.id).expect("读项目");
     let deck: Vec<SlideBlueprint> =
-        serde_json::from_str(&project.blueprints_json).expect("牌组可反序列化");
+        huanshu_core::slide_v2::parse_deck(&project.blueprints_json).expect("牌组可反序列化");
     assert_eq!(deck.len(), seeded.pages);
     assert_eq!(deck[0].kind, SlideKind::Cover);
     assert_eq!(deck[1].kind, SlideKind::Overview);

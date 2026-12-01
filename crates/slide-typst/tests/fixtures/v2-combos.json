@@ -1,0 +1,92 @@
+[
+  {
+    "schema": 2,
+    "layout": "full",
+    "title": "全幅卡片 + 说明",
+    "note": "卡片下方的一条说明。",
+    "elements": [
+      {
+        "type": "cards",
+        "slot": "main",
+        "variant": "grid",
+        "cards": [
+          { "title": "结构识别", "body": "先确认页面由哪些元素组成。", "tone": "blue" },
+          { "title": "组合渲染", "body": "元素可以跨布局复用。", "tone": "green" }
+        ]
+      }
+    ]
+  },
+  {
+    "schema": 2,
+    "layout": "split",
+    "title": "图表 + 解读",
+    "elements": [
+      {
+        "type": "chart",
+        "slot": "main",
+        "chart": {
+          "type": "bar",
+          "title": "季度增长",
+          "data": [
+            { "quarter": "Q1", "value": 12 },
+            { "quarter": "Q2", "value": 18 },
+            { "quarter": "Q3", "value": 27 }
+          ],
+          "encoding": { "x": "quarter", "y": "value" },
+          "source": "user_input"
+        }
+      },
+      {
+        "type": "list",
+        "slot": "side",
+        "variant": "bullets",
+        "title": "三个判断",
+        "items": [
+          { "title": "增长在加速", "body": "Q3 环比最高。" },
+          { "title": "结构在变化", "body": "新客户占比上升。" }
+        ]
+      }
+    ]
+  },
+  {
+    "schema": 2,
+    "layout": "stack",
+    "title": "数字 + 图表",
+    "elements": [
+      {
+        "type": "stats",
+        "slot": "top",
+        "stats": [
+          { "value": "27%", "unit": "环比", "label": "Q3 增长", "tone": "blue" },
+          { "value": "1.8×", "unit": "同比", "label": "全年增速", "tone": "green" }
+        ]
+      },
+      {
+        "type": "chart",
+        "slot": "main",
+        "chart": {
+          "type": "line",
+          "title": "全年趋势",
+          "data": [
+            { "month": "1", "value": 8 },
+            { "month": "2", "value": 11 },
+            { "month": "3", "value": 19 }
+          ],
+          "encoding": { "x": "month", "y": "value" },
+          "source": "user_input"
+        }
+      }
+    ]
+  },
+  {
+    "schema": 2,
+    "layout": "grid",
+    "title": "四个数字",
+    "elements": [
+      { "type": "stats", "slot": "cell", "stats": [{ "value": "12", "unit": "项", "label": "规则", "tone": "blue" }] },
+      { "type": "stats", "slot": "cell", "stats": [{ "value": "64%", "unit": "占比", "label": "覆盖", "tone": "green" }] },
+      { "type": "stats", "slot": "cell", "stats": [{ "value": "5", "unit": "人", "label": "团队", "tone": "amber" }] },
+      { "type": "stats", "slot": "cell", "stats": [{ "value": "3", "unit": "周", "label": "周期", "tone": "red" }] }
+    ]
+  }
+]
