@@ -48,7 +48,13 @@ cargo run -p huanshu-core --example seed_demo -- $env:HUANSHU_HOME   # 已有库
 cargo run -p huanshu-core --example generate_deck -- target\gen-home 讲稿.md "讲稿 32:9" ratio_32x9 dark-yellow
 # 项目导出成未加密的 .keynn（可直接在应用里导入）
 cargo run -p huanshu-core --example export_project -- target\gen-home 17 target\lecture.keynn
+# 手写牌组 JSON → 图片进素材库 → 落库 → 导出 PDF/.keynn → 再把包导回来校验
+cargo run -p huanshu-core --example build_deck -- target\build-home deck.json assets.json target\build-out light-editorial ratio_32x9
 ```
+
+`build_deck` 走「契约校验 → 落库 → 导出 → 再导入」的完整服务路径：`assets.json` 把 `figure/…`
+引用映射到文件，导入素材库后牌组里的引用改写成 `media:<id>`；导出后立刻用 `storage::import_project`
+把包导回来，确认页数、比例与图片都在（丢图直接报错）。输出目录必须在仓库 `target/` 下。
 
 `generate_deck` 走的是界面同一条 `projects` / `generation` 服务路径，事件压成逐页进度打印；
 `--open <id> --export-pdf` 仍由原生程序导出带用户字体的 PDF。
