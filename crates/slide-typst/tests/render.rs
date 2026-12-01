@@ -536,6 +536,44 @@ fn page_texts(document: &typst_layout::PagedDocument, page: usize) -> Vec<String
 }
 
 #[test]
+fn two_column_point_lists_keep_numbering_across_the_columns() {
+    // A wide page with a narrow image column splits its points into two
+    // columns; the index has to keep running (1 2 | 3 4), not restart (1 2 | 1 2).
+    let slides = vec![json!({
+        "kind": "media",
+        "title": "要点",
+        "media_layout": "right",
+        "points": [
+            {"title": "甲点", "body": "甲"},
+            {"title": "乙点", "body": "乙"},
+            {"title": "丙点", "body": "丙"},
+            {"title": "丁点", "body": "丁"},
+        ],
+        "media_items": [{"reference": "media:1", "caption": "图"}],
+    })];
+    let options = ExportOptions {
+        theme: "light-editorial".to_string(),
+        aspect_ratio: "ratio_32x9".to_string(),
+        assets: fixture_assets(),
+        ..Default::default()
+    };
+    let compiled = renderer().compile(&slides, &options).unwrap();
+    let text = page_texts(&compiled.document, 0).concat();
+    for number in ["1", "2", "3", "4"] {
+        assert!(text.contains(number), "missing index {number}: {text}");
+    }
+    // The numbers are drawn in reading order: 1 2 on the left column, 3 4 on the right.
+    let order: Vec<usize> = ["1", "2", "3", "4"]
+        .iter()
+        .map(|n| text.find(n).unwrap_or_else(|| panic!("index {n} missing")))
+        .collect();
+    assert!(
+        order.windows(2).all(|w| w[0] < w[1]),
+        "indexes are out of order: {order:?} ({text})"
+    );
+}
+
+#[test]
 fn canonical_content_fields_appear_in_every_theme() {
     let slides = vec![
         json!({"kind":"outcome_grid","title":"成果","cards":[{"title":"交付","body":"成果说明锚点","tag":"成果标签锚点"}]}),
@@ -801,6 +839,45 @@ fn spotlight_without_asset_source_shows_placeholders() {
         })
         .sum();
     assert_eq!(rendered.missing_assets.len(), referenced);
+}
+
+/// Storage keeps pages in the v2 shape (`layout` + `elements[]`), and the
+/// export path renders that shape. The images of such a page live in its
+/// `media` element, so the asset collector has to read them there: a collector
+/// that only reads the legacy `kind` page silently drops every image of a
+/// stored project, and the pages render as placeholders.
+#[test]
+fn v2_pages_keep_their_images() {
+    let legacy = load("tests/fixtures/media.json");
+    let v2: Vec<Value> = legacy
+        .iter()
+        .map(|slide| {
+            json!({
+                "schema": 2,
+                "layout": "media",
+                "title": slide["title"].clone(),
+                "elements": [{
+                    "type": "media",
+                    "slot": "main",
+                    "media_items": slide["media_items"].clone(),
+                    "layout": slide.get("media_layout").cloned().unwrap_or(json!("auto")),
+                }],
+            })
+        })
+        .collect();
+    let options = ExportOptions {
+        assets: fixture_assets(),
+        ..Default::default()
+    };
+    let rendered = render(&v2, &options);
+    // The fixture's fifth page references a file that does not exist; every
+    // other reference must resolve, in the v2 shape exactly as in the legacy one.
+    let missing: Vec<_> = rendered
+        .missing_assets
+        .iter()
+        .map(|m| (m.slide, m.reference.as_str()))
+        .collect();
+    assert_eq!(missing, vec![(4, "media:5")]);
 }
 
 #[test]

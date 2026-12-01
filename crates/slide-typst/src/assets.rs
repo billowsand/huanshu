@@ -121,24 +121,57 @@ pub(crate) struct PreparedAssets {
 const IMAGE_KINDS: &[&str] = &["spotlight", "media"];
 
 /// Image references a slide actually displays.
+///
+/// Two shapes reach the renderer: the legacy page (`kind` + flat fields) and the
+/// v2 page (`layout` + `elements[]`), which is what storage keeps since the
+/// wire format moved. In v2 the references live in the `media` element, so a
+/// collector that only reads the legacy fields silently drops every image of a
+/// stored project — the pages then render with placeholders.
 fn image_refs(slide: &serde_json::Value) -> Vec<&str> {
-    let kind = slide.get("kind").and_then(|v| v.as_str()).unwrap_or("");
-    if !IMAGE_KINDS.contains(&kind) {
-        return Vec::new();
-    }
     let mut refs = Vec::new();
-    if let Some(image) = slide.get("image").and_then(|v| v.as_str()) {
-        refs.push(image);
-    }
-    if let Some(images) = slide.get("images").and_then(|v| v.as_array()) {
-        refs.extend(images.iter().filter_map(|v| v.as_str()));
-    }
-    if let Some(items) = slide.get("media_items").and_then(|v| v.as_array()) {
-        refs.extend(
-            items
-                .iter()
-                .filter_map(|item| item.get("reference").and_then(|v| v.as_str())),
-        );
+    if slide.get("layout").is_some() {
+        // v2: the images are the payload of the `media` element.
+        for element in slide
+            .get("elements")
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+        {
+            if element.get("type").and_then(|v| v.as_str()) != Some("media") {
+                continue;
+            }
+            if let Some(image) = element.get("image").and_then(|v| v.as_str()) {
+                refs.push(image);
+            }
+            if let Some(images) = element.get("images").and_then(|v| v.as_array()) {
+                refs.extend(images.iter().filter_map(|v| v.as_str()));
+            }
+            if let Some(items) = element.get("media_items").and_then(|v| v.as_array()) {
+                refs.extend(
+                    items
+                        .iter()
+                        .filter_map(|item| item.get("reference").and_then(|v| v.as_str())),
+                );
+            }
+        }
+    } else {
+        let kind = slide.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+        if !IMAGE_KINDS.contains(&kind) {
+            return Vec::new();
+        }
+        if let Some(image) = slide.get("image").and_then(|v| v.as_str()) {
+            refs.push(image);
+        }
+        if let Some(images) = slide.get("images").and_then(|v| v.as_array()) {
+            refs.extend(images.iter().filter_map(|v| v.as_str()));
+        }
+        if let Some(items) = slide.get("media_items").and_then(|v| v.as_array()) {
+            refs.extend(
+                items
+                    .iter()
+                    .filter_map(|item| item.get("reference").and_then(|v| v.as_str())),
+            );
+        }
     }
     refs.into_iter()
         .map(str::trim)

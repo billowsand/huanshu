@@ -93,9 +93,11 @@
   grid(columns: (auto, 1fr), column-gutter: 12 * px * f, marker, copy)
 }
 
-#let bullets(ctx, items, f) = stack(
+// `offset` keeps the index running across the columns of `bullet-columns`: a
+// four-point page reads 1 2 | 3 4, not 1 2 | 1 2.
+#let bullets(ctx, items, f, offset: 0) = stack(
   spacing: 16 * px * f,
-  ..items.enumerate().map(((i, point)) => bullet-row(ctx, point, i, f)),
+  ..items.enumerate().map(((i, point)) => bullet-row(ctx, point, i + offset, f)),
 )
 
 // 文字太多列时（竖图只占很窄一条，文字区会很宽）把要点排成两栏：一栏三十多个字
@@ -109,7 +111,7 @@
     columns: (1fr, 1fr),
     column-gutter: gap,
     bullets(ctx, left, f),
-    if right.len() > 0 { bullets(ctx, right, f) } else { none },
+    if right.len() > 0 { bullets(ctx, right, f, offset: left.len()) } else { none },
   )
 }
 
