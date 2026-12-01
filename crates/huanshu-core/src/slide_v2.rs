@@ -311,6 +311,11 @@ pub fn problems(slide: &Value) -> Vec<String> {
         errors.push(format!("{layout} 至少需要一个元素"));
     }
     let mut used: std::collections::BTreeMap<&str, usize> = Default::default();
+    // A preset layout is the old one-element-per-type composition; its Typst
+    // adapter (`frames/preset.typ`) projects the first element of each type and
+    // would silently drop a duplicate. Generic frames (`full` / `split` /
+    // `stack` / `grid`) place every element, so only presets are restricted.
+    let mut seen_types: std::collections::BTreeMap<&str, usize> = Default::default();
     for (index, element) in elements.iter().enumerate() {
         let kind = element.get("type").and_then(Value::as_str).unwrap_or("");
         let path = format!("elements[{index}]");
@@ -321,6 +326,13 @@ pub fn problems(slide: &Value) -> Vec<String> {
         if !ELEMENT_TYPES.contains(&kind) {
             errors.push(format!("{path}.type 未知：{kind}"));
             continue;
+        }
+        if is_preset_layout(layout) {
+            if let Some(first) = seen_types.insert(kind, index) {
+                errors.push(format!(
+                    "{path}.type 与 elements[{first}] 重复：{layout} 每种元素只能有一个"
+                ));
+            }
         }
         let slot = element.get("slot").and_then(Value::as_str).unwrap_or("main");
         if !slots.contains(&slot) {
@@ -373,7 +385,10 @@ pub fn is_preset_layout(layout: &str) -> bool {
     PRESET_LAYOUTS.contains(&layout)
 }
 
-fn frame_slots(layout: &str) -> &'static [&'static str] {
+/// The slots a frame can place elements in. Generic frames own their slot
+/// names (`full` has only `main`; `grid` gives every element its own `cell`);
+/// preset layouts reuse the legacy `main` / `side` split.
+pub fn frame_slots(layout: &str) -> &'static [&'static str] {
     if is_preset_layout(layout) {
         return &["main", "side"];
     }
@@ -388,10 +403,129 @@ fn frame_slots(layout: &str) -> &'static [&'static str] {
 
 fn slot_capacity(layout: &str, slot: &str) -> usize {
     match (layout, slot) {
-        ("grid", "cell") => 1,
+        // One element per cell: `frames/grid.typ` maps every `cell` element to
+        // its own tile, so the slot itself is not a shared container.
+        ("grid", "cell") => usize::MAX,
         ("split", "side") => 2,
         ("stack", "top" | "bottom") => 2,
         _ => 4,
+    }
+}
+
+/// Deterministic slot assignment when the editor switches a page to `layout`.
+///
+/// Elements alternate between the frame's slots (main first) so that clicking
+/// 「左右」 on a two-element page immediately yields a main/side composition
+/// instead of leaving every element in `main`. Per-slot capacity is respected
+/// while there is room; if the page has more elements than the frame can place,
+/// the preferred slot is used anyway and [`problems`] reports the overflow.
+pub fn layout_slots(layout: &str, count: usize) -> Vec<&'static str> {
+    let slots = frame_slots(layout);
+    if slots.len() <= 1 {
+        let only = slots.first().copied().unwrap_or("main");
+        return vec![only; count];
+    }
+    let order: &[&'static str] = match layout {
+        "split" => &["main", "side"],
+        // Main first, then the bands (bottom is where an added element usually
+        // belongs: a list under a headline/stat row).
+        "stack" => &["main", "bottom", "top"],
+        _ => slots,
+    };
+    let mut used: std::collections::BTreeMap<&str, usize> = Default::default();
+    (0..count)
+        .map(|index| {
+            let preferred = order[index % order.len()];
+            let slot = std::iter::once(preferred)
+                .chain(order.iter().copied())
+                .find(|slot| used.get(*slot).copied().unwrap_or(0) < slot_capacity(layout, slot))
+                .unwrap_or(preferred);
+            *used.entry(slot).or_default() += 1;
+            slot
+        })
+        .collect()
+}
+
+/// The slot a newly added element goes to: fill the non-main slots first (the
+/// narrow side column, then the bands), then `main`. Multi-element frames all
+/// have a main slot; single-slot frames return their only slot.
+pub fn slot_for_new_element(layout: &str, elements: &[Value]) -> &'static str {
+    let slots = frame_slots(layout);
+    if slots.len() <= 1 {
+        return slots.first().copied().unwrap_or("main");
+    }
+    let order: &[&'static str] = match layout {
+        "split" => &["side", "main"],
+        "stack" => &["bottom", "top", "main"],
+        _ => slots,
+    };
+    let count = |slot: &str| {
+        elements
+            .iter()
+            .filter(|element| {
+                element.get("slot").and_then(Value::as_str).unwrap_or("main") == slot
+            })
+            .count()
+    };
+    for slot in order {
+        if count(slot) < slot_capacity(layout, slot) {
+            return slot;
+        }
+    }
+    order.first().copied().unwrap_or("main")
+}
+
+/// A valid, minimal element payload for a v2 combination page.
+///
+/// The defaults live here (not in the native editor) because they are part of
+/// the v2 payload contract: changing a required field must change this once,
+/// together with [`problems`] and the Typst renderer.
+pub fn default_element(kind: &str, slot: &str) -> Value {
+    match kind {
+        "stats" => json!({"type": "stats", "slot": slot, "stats": [
+            {"value": "42", "unit": "%", "label": "关键指标", "tone": "blue"}
+        ]}),
+        "chart" => json!({"type": "chart", "slot": slot, "chart": {
+            "type": "bar", "title": "图表标题",
+            "data": [{"x": "A", "y": 10}, {"x": "B", "y": 20}],
+            "encoding": {"x": "x", "y": "y"}, "source": "user_input"
+        }}),
+        "cards" => json!({"type": "cards", "slot": slot, "variant": "grid", "cards": [
+            {"title": "卡片标题", "body": "一句话说明", "tone": "blue"}
+        ]}),
+        "list" => json!({"type": "list", "slot": slot, "variant": "bullets", "items": [
+            {"title": "要点", "body": "说明"}
+        ]}),
+        "timeline" => json!({"type": "timeline", "slot": slot, "events": [
+            {"date": "第 1 周", "title": "里程碑", "body": "说明"}
+        ]}),
+        "steps" => json!({"type": "steps", "slot": slot, "direction": "horizontal", "steps": [
+            {"title": "步骤", "body": "说明"}
+        ]}),
+        "phases" => json!({"type": "phases", "slot": slot, "phases": [
+            {"phase": "Phase 1", "title": "阶段", "steps": [{"label": "动作", "desc": "说明"}]}
+        ]}),
+        "compare" => json!({"type": "compare", "slot": slot,
+            "left": {"title": "左侧", "items": [{"label": "A"}]},
+            "right": {"title": "右侧", "items": [{"label": "B"}]}
+        }),
+        "swot" => json!({"type": "swot", "slot": slot, "quadrants": [
+            {"key": "strengths", "title": "优势", "items": ["要点"]},
+            {"key": "weaknesses", "title": "劣势", "items": ["要点"]},
+            {"key": "opportunities", "title": "机会", "items": ["要点"]},
+            {"key": "threats", "title": "威胁", "items": ["要点"]}
+        ]}),
+        "layers" => json!({"type": "layers", "slot": slot, "layers": [
+            {"title": "层", "meta": "说明", "tone": "blue"}
+        ]}),
+        "panels" => json!({"type": "panels", "slot": slot, "panels": [
+            {"title": "面板", "kind": "text", "body": "说明"}
+        ]}),
+        "media" => json!({"type": "media", "slot": slot, "media_items": []}),
+        "example" => json!({"type": "example", "slot": slot,
+            "title": "例证", "body": "说明", "ranking": []
+        }),
+        _ => json!({"type": "list", "slot": slot, "variant": "bullets", "items": []}),
     }
 }
 
@@ -913,6 +1047,87 @@ mod tests {
         for case in cases {
             assert!(!problems(&case).is_empty(), "should fail: {case}");
         }
+    }
+
+    /// The fixture the Typst render test uses must also satisfy the editor's
+    /// contract — in particular, a multi-cell `grid` page (one element per
+    /// cell) is valid and must not be rejected on save.
+    #[test]
+    fn the_shipped_combo_fixture_passes_the_v2_contract() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../slide-typst/tests/fixtures/v2-combos.json"
+        );
+        let text = std::fs::read_to_string(path).unwrap();
+        let deck: Value = serde_json::from_str(&text).unwrap();
+        for slide in deck.as_array().unwrap() {
+            assert!(
+                problems(slide).is_empty(),
+                "{}: {:?}",
+                slide["title"],
+                problems(slide)
+            );
+        }
+    }
+
+    #[test]
+    fn grid_pages_place_one_element_per_cell() {
+        // `frames/grid.typ` gives every `cell` element its own tile, so four
+        // stats are valid; a per-slot capacity of one would reject the shipped
+        // `v2-combos.json` fixture.
+        let page = json!({
+            "layout": "grid",
+            "title": "四个数字",
+            "elements": [
+                {"type": "stats", "slot": "cell", "stats": [{"value": "12", "label": "规则"}]},
+                {"type": "stats", "slot": "cell", "stats": [{"value": "64%", "label": "覆盖"}]},
+                {"type": "stats", "slot": "cell", "stats": [{"value": "5", "label": "团队"}]},
+                {"type": "stats", "slot": "cell", "stats": [{"value": "3", "label": "周期"}]}
+            ]
+        });
+        assert!(problems(&page).is_empty(), "{:?}", problems(&page));
+    }
+
+    #[test]
+    fn preset_layouts_reject_duplicate_element_types() {
+        // `frames/preset.typ` projects the first element of each type; a second
+        // one would be dropped silently, so the contract rejects it.
+        let page = json!({
+            "layout": "feature_grid",
+            "title": "两张卡片",
+            "elements": [
+                {"type": "cards", "variant": "grid", "cards": [{"title": "一"}]},
+                {"type": "cards", "variant": "grid", "cards": [{"title": "二"}]}
+            ]
+        });
+        assert!(
+            problems(&page).iter().any(|error| error.contains("重复")),
+            "{:?}",
+            problems(&page)
+        );
+    }
+
+    #[test]
+    fn frame_chips_distribute_elements_across_slots() {
+        assert_eq!(layout_slots("split", 3), vec!["main", "side", "main"]);
+        assert_eq!(layout_slots("stack", 3), vec!["main", "bottom", "top"]);
+        assert_eq!(layout_slots("grid", 2), vec!["cell", "cell"]);
+        assert_eq!(layout_slots("full", 2), vec!["main", "main"]);
+
+        let one = vec![json!({"type": "list", "slot": "main", "items": []})];
+        assert_eq!(slot_for_new_element("split", &one), "side");
+        assert_eq!(slot_for_new_element("stack", &one), "bottom");
+        assert_eq!(slot_for_new_element("grid", &one), "cell");
+        assert_eq!(slot_for_new_element("full", &one), "main");
+    }
+
+    #[test]
+    fn default_elements_carry_the_requested_slot() {
+        let element = default_element("list", "side");
+        assert_eq!(element["type"], json!("list"));
+        assert_eq!(element["slot"], json!("side"));
+        assert!(problems(&json!({"layout": "split", "title": "x", "elements": [element]}))
+            .is_empty());
     }
 
     #[test]

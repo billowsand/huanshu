@@ -14,8 +14,11 @@
 #let render-slot(ctx, elements, width, height) = {
   if elements.len() == 0 { return none }
   if elements.len() == 1 { return element.render(ctx, elements.first(), width, height) }
-  let each = height / elements.len()
-  stack(spacing: 12 * px, ..elements.map(e => element.render(ctx, e, width, each)))
+  // The stack's 12px gaps are part of the slot's height, not extra: without
+  // subtracting them the last element extends 12px * (n - 1) past the body.
+  let gap = 12 * px
+  let each = calc.max(0pt, (height - gap * (elements.len() - 1)) / elements.len())
+  stack(spacing: gap, ..elements.map(e => element.render(ctx, e, width, each)))
 }
 
 #let render(ctx, slide) = content-page(

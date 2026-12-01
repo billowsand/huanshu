@@ -88,5 +88,28 @@
       { "type": "stats", "slot": "cell", "stats": [{ "value": "5", "unit": "人", "label": "团队", "tone": "amber" }] },
       { "type": "stats", "slot": "cell", "stats": [{ "value": "3", "unit": "周", "label": "周期", "tone": "red" }] }
     ]
+  },
+  {
+    "schema": 2,
+    "layout": "split",
+    "title": "同槽多元素",
+    "elements": [
+      {
+        "type": "stats",
+        "slot": "main",
+        "stats": [{ "value": "12", "unit": "项", "label": "规则", "tone": "blue" }]
+      },
+      {
+        "type": "stats",
+        "slot": "main",
+        "stats": [{ "value": "64%", "unit": "占比", "label": "覆盖", "tone": "green" }]
+      },
+      {
+        "type": "list",
+        "slot": "side",
+        "variant": "bullets",
+        "items": [{ "title": "说明", "body": "同一槽位里的元素按高度平分。" }]
+      }
+    ]
   }
 ]

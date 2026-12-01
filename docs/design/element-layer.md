@@ -790,8 +790,10 @@ compare 左右、chart 非空…）都有检查；迁移后的 20 页全部通�
 - **像素级回归**：`crates/huanshu-core/tests/slide_v2_render.rs` 把 20 页 fixture 迁移后渲染，与 v1 逐页 PNG 字节相等。
 - **字号**：`content-load` 跳过 `schema` / `layout` / `type` / `slot` / `variant`，`elements` 数组只按子项计数。
 - **编辑器（最小可用版）**：`editor_deck` 让预设页仍走旧表单，通用 `layout + elements[]` 页显示元素面板：
-  骨架 chips（full/split/stack/grid）、页面字段、元素卡片（上移/下移/删除）、13 种元素的「+ 添加」
+  骨架 chips（full/split/stack/grid）、页面字段、元素卡片（slot 选择、上移/下移/删除）、13 种元素的「+ 添加」
   （带合法的最小 payload），元素内容在「高级 JSON」里编辑；侧栏新增「新建组合页」。
+  切换骨架按 `layout_slots` 重新分配 slot（左右 = 主区/侧栏交替），新增元素走 `slot_for_new_element`；
+  `grid` 每个元素各占一格，预设页每种元素只允许一个（`problems` 拒绝重复）。
   保存/应用走 `slide_v2::problems`，服务端 `update_project_blueprints` 也接受 v2。
 - **v2 页面可保存、可导出**：新增 `v2_combination_pages_save_and_prepare_for_export` 覆盖保存、读取、导出准备。
 

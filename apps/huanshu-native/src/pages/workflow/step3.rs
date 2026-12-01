@@ -499,6 +499,26 @@ impl Step3 {
         self.apply_draft_edit(updated, cx);
     }
 
+    /// Move an element to another slot of the current frame (the slot chips in
+    /// [`Self::render_v2_form`]). Validity is still enforced by `slide_v2::problems`.
+    fn set_element_slot(&mut self, index: usize, slot: &str, cx: &mut Context<Self>) {
+        let Some(mut draft) = self.draft.clone() else {
+            return;
+        };
+        let Some(element) = draft
+            .get_mut("elements")
+            .and_then(Value::as_array_mut)
+            .and_then(|elements| elements.get_mut(index))
+        else {
+            return;
+        };
+        let Some(object) = element.as_object_mut() else {
+            return;
+        };
+        object.insert("slot".into(), Value::String(slot.to_string()));
+        self.apply_draft_edit(Some(draft), cx);
+    }
+
     fn add_string_item(&mut self, path: &str, cx: &mut Context<Self>) {
         let Some(draft) = self.draft.clone() else {
             return;
@@ -730,7 +750,7 @@ impl Step3 {
             "schema": 2,
             "layout": "full",
             "title": "新页面",
-            "elements": [default_element("list")]
+            "elements": [huanshu_core::slide_v2::default_element("list", "main")]
         });
         if let Some(previous) = deck.get(active) {
             if let Some(section) = previous.get("section") {
@@ -2670,16 +2690,24 @@ impl Step3 {
                             let Some(mut draft) = this.draft.clone() else {
                                 return;
                             };
-                            // `grid` only has `cell`; the other frames place by `main`.
-                            let slot = if id == "grid" { "cell" } else { "main" };
-                            let id = id.clone();
-                            draft["layout"] = Value::String(id);
-                            if let Some(elements) =
-                                draft.get_mut("elements").and_then(Value::as_array_mut)
-                            {
-                                for element in elements {
-                                    if let Some(object) = element.as_object_mut() {
-                                        object.insert("slot".into(), Value::String(slot.into()));
+                            let changed =
+                                draft.get("layout").and_then(Value::as_str) != Some(id.as_str());
+                            draft["layout"] = Value::String(id.clone());
+                            // Switching frames re-slots the page as a whole
+                            // (「左右」 on two elements → main + side); clicking
+                            // the frame the page already has keeps the user's
+                            // manual slot choices.
+                            if changed {
+                                if let Some(elements) =
+                                    draft.get_mut("elements").and_then(Value::as_array_mut)
+                                {
+                                    let slots =
+                                        huanshu_core::slide_v2::layout_slots(&id, elements.len());
+                                    for (element, slot) in elements.iter_mut().zip(slots) {
+                                        if let Some(object) = element.as_object_mut() {
+                                            object
+                                                .insert("slot".into(), Value::String(slot.into()));
+                                        }
                                     }
                                 }
                             }
@@ -2713,6 +2741,12 @@ impl Step3 {
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
+        let layout_id = draft
+            .get("layout")
+            .and_then(Value::as_str)
+            .unwrap_or("full")
+            .to_string();
+        let slots = huanshu_core::slide_v2::frame_slots(&layout_id);
         column = column.child(group_label(&format!("元素（{}）", elements.len()), cx));
         for (index, element) in elements.iter().enumerate() {
             let kind = element
@@ -2748,34 +2782,61 @@ impl Step3 {
                     widgets::ghost_button(format!("v2-up-{index}"), "上移")
                         .disabled(locked)
                         .on_click(move |_event, _window, cx: &mut App| {
-                            let _ = up.update(cx, |this, cx| {
-                                this.move_item("elements", index, -1, cx)
-                            });
+                            let _ =
+                                up.update(cx, |this, cx| this.move_item("elements", index, -1, cx));
                         }),
                 ))
                 .child(widgets::small(
                     widgets::ghost_button(format!("v2-down-{index}"), "下移")
                         .disabled(locked)
                         .on_click(move |_event, _window, cx: &mut App| {
-                            let _ = down.update(cx, |this, cx| {
-                                this.move_item("elements", index, 1, cx)
-                            });
+                            let _ = down
+                                .update(cx, |this, cx| this.move_item("elements", index, 1, cx));
                         }),
                 ))
                 .child(widgets::small(
                     widgets::ghost_button(format!("v2-del-{index}"), "删除")
                         .disabled(locked)
                         .on_click(move |_event, _window, cx: &mut App| {
-                            let _ = del.update(cx, |this, cx| {
-                                this.remove_item("elements", index, cx)
-                            });
+                            let _ =
+                                del.update(cx, |this, cx| this.remove_item("elements", index, cx));
                         }),
                 ));
             column = column.child(row);
+            // Slot selector: only frames with more than one slot need it, and
+            // the active slot is a chip (clicking it would be a no-op).
+            if slots.len() > 1 {
+                let mut slot_row = div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(qf_label("位置", cx));
+                for slot_id in slots {
+                    let label = slot_label(slot_id);
+                    if *slot_id == slot.as_str() {
+                        slot_row = slot_row.child(widgets::chip(label, Tone2::Primary, cx));
+                    } else {
+                        let weak = cx.weak_entity();
+                        let slot_id = slot_id.to_string();
+                        slot_row = slot_row.child(widgets::small(
+                            widgets::ghost_button(format!("v2-slot-{index}-{slot_id}"), label)
+                                .disabled(locked)
+                                .on_click(move |_event, _window, cx: &mut App| {
+                                    let slot_id = slot_id.clone();
+                                    let _ = weak.update(cx, |this, cx| {
+                                        this.set_element_slot(index, &slot_id, cx)
+                                    });
+                                }),
+                        ));
+                    }
+                }
+                column = column.child(slot_row);
+            }
             // Reuse the legacy per-kind list forms for the element payload; the
             // paths point into `elements[i]`, so add/remove/move keep working.
             if let Some((form_kind, section_key, field)) =
-                element_form_spec(&kind, variant.as_deref())
+                editor_schema::element_form_spec(&kind, variant.as_deref())
             {
                 if let Some(def) = self
                     .schema
@@ -2785,20 +2846,16 @@ impl Step3 {
                     .cloned()
                 {
                     let path = format!("elements[{index}].{field}");
-                    column = column.child(self.list_block(
-                        &draft, &path, &def, None, locked, window, cx,
-                    ));
+                    column = column
+                        .child(self.list_block(&draft, &path, &def, None, locked, window, cx));
                 }
             }
             // Object-shaped elements reuse the legacy object forms with the
             // section key rewritten to the element path.
             match kind.as_str() {
                 "compare" => {
-                    for (suffix, label) in [
-                        ("", "对照设置"),
-                        (".left", "左侧"),
-                        (".right", "右侧"),
-                    ] {
+                    for (suffix, label) in [("", "对照设置"), (".left", "左侧"), (".right", "右侧")]
+                    {
                         let legacy_key = format!("compare_data{suffix}");
                         if let Some(mut def) = self
                             .schema
@@ -2809,9 +2866,8 @@ impl Step3 {
                         {
                             def.key = format!("elements[{index}]{suffix}");
                             def.label = label.to_string();
-                            column = column.child(self.object_block(
-                                &draft, &def, locked, window, cx,
-                            ));
+                            column =
+                                column.child(self.object_block(&draft, &def, locked, window, cx));
                         }
                     }
                 }
@@ -2825,8 +2881,7 @@ impl Step3 {
                     {
                         def.key = format!("elements[{index}]");
                         def.label = "四象限与策略".to_string();
-                        column =
-                            column.child(self.object_block(&draft, &def, locked, window, cx));
+                        column = column.child(self.object_block(&draft, &def, locked, window, cx));
                     }
                 }
                 "chart" => {
@@ -2839,8 +2894,7 @@ impl Step3 {
                     {
                         def.key = format!("elements[{index}].chart");
                         def.label = "图表设置".to_string();
-                        column =
-                            column.child(self.object_block(&draft, &def, locked, window, cx));
+                        column = column.child(self.object_block(&draft, &def, locked, window, cx));
                     }
                 }
                 _ => {}
@@ -2861,11 +2915,22 @@ impl Step3 {
                 )
                 .disabled(locked)
                 .on_click(move |_event, _window, cx: &mut App| {
-                    let item = default_element(&kind);
+                    let kind = kind.clone();
                     let _ = weak.update(cx, |this, cx| {
                         let Some(draft) = this.draft.clone() else {
                             return;
                         };
+                        let layout = draft
+                            .get("layout")
+                            .and_then(Value::as_str)
+                            .unwrap_or("full");
+                        let elements = draft
+                            .get("elements")
+                            .and_then(Value::as_array)
+                            .map(Vec::as_slice)
+                            .unwrap_or(&[]);
+                        let slot = huanshu_core::slide_v2::slot_for_new_element(layout, elements);
+                        let item = huanshu_core::slide_v2::default_element(&kind, slot);
                         let updated = slide_edit::add_item(&draft, "elements", &item);
                         this.apply_draft_edit(updated, cx);
                     });
@@ -3636,83 +3701,15 @@ fn element_label(kind: &str) -> &'static str {
     }
 }
 
-/// A valid, minimal element so `problems` only complains about content the
-/// user has not filled in yet.
-fn default_element(kind: &str) -> Value {
-    match kind {
-        "stats" => json!({"type": "stats", "slot": "main", "stats": [
-            {"value": "42", "unit": "%", "label": "关键指标", "tone": "blue"}
-        ]}),
-        "chart" => json!({"type": "chart", "slot": "main", "chart": {
-            "type": "bar", "title": "图表标题",
-            "data": [{"x": "A", "y": 10}, {"x": "B", "y": 20}],
-            "encoding": {"x": "x", "y": "y"}, "source": "user_input"
-        }}),
-        "cards" => json!({"type": "cards", "slot": "main", "variant": "grid", "cards": [
-            {"title": "卡片标题", "body": "一句话说明", "tone": "blue"}
-        ]}),
-        "list" => json!({"type": "list", "slot": "main", "variant": "bullets", "items": [
-            {"title": "要点", "body": "说明"}
-        ]}),
-        "timeline" => json!({"type": "timeline", "slot": "main", "events": [
-            {"date": "第 1 周", "title": "里程碑", "body": "说明"}
-        ]}),
-        "steps" => json!({"type": "steps", "slot": "main", "direction": "horizontal", "steps": [
-            {"title": "步骤", "body": "说明"}
-        ]}),
-        "phases" => json!({"type": "phases", "slot": "main", "phases": [
-            {"phase": "Phase 1", "title": "阶段", "steps": [{"label": "动作", "desc": "说明"}]}
-        ]}),
-        "compare" => json!({"type": "compare", "slot": "main",
-            "left": {"title": "左侧", "items": [{"label": "A"}]},
-            "right": {"title": "右侧", "items": [{"label": "B"}]}
-        }),
-        "swot" => json!({"type": "swot", "slot": "main", "quadrants": [
-            {"key": "strengths", "title": "优势", "items": ["要点"]},
-            {"key": "weaknesses", "title": "劣势", "items": ["要点"]},
-            {"key": "opportunities", "title": "机会", "items": ["要点"]},
-            {"key": "threats", "title": "威胁", "items": ["要点"]}
-        ]}),
-        "layers" => json!({"type": "layers", "slot": "main", "layers": [
-            {"title": "层", "meta": "说明", "tone": "blue"}
-        ]}),
-        "panels" => json!({"type": "panels", "slot": "main", "panels": [
-            {"title": "面板", "kind": "text", "body": "说明"}
-        ]}),
-        "media" => json!({"type": "media", "slot": "main", "media_items": []}),
-        "example" => json!({"type": "example", "slot": "main",
-            "title": "例证", "body": "说明", "ranking": []
-        }),
-        _ => json!({"type": "list", "slot": "main", "variant": "bullets", "items": []}),
-    }
-}
-
-fn element_form_spec(
-    kind: &str,
-    variant: Option<&str>,
-) -> Option<(&'static str, &'static str, &'static str)> {
-    match kind {
-        "cards" => Some(match variant.unwrap_or("grid") {
-            "outcome" => ("outcome_grid", "cards", "cards"),
-            "stack" => ("issue_stack", "cards", "cards"),
-            "agenda" => ("section_intro", "cards", "cards"),
-            "icon" => ("center_grid", "center_items", "cards"),
-            _ => ("feature_grid", "cards", "cards"),
-        }),
-        "stats" => Some(("stat_board", "stats", "stats")),
-        "list" => Some(if variant == Some("numbered") {
-            ("section_list", "list_items", "items")
-        } else {
-            ("chart_focus", "points", "items")
-        }),
-        "timeline" => Some(("timeline", "timeline_events", "events")),
-        "steps" => Some(("step_flow", "steps", "steps")),
-        "phases" => Some(("process", "phases", "phases")),
-        "layers" => Some(("split_layers", "layers", "layers")),
-        "panels" => Some(("spotlight", "panels", "panels")),
-        "media" => Some(("media", "media_items", "media_items")),
-        "example" => Some(("focus_example", "ranking", "ranking")),
-        _ => None,
+/// Slot names shown in the v2 element editor (`slide_v2::frame_slots`).
+fn slot_label(slot: &str) -> &'static str {
+    match slot {
+        "main" => "主区",
+        "side" => "侧栏",
+        "top" => "上方",
+        "bottom" => "下方",
+        "cell" => "宫格",
+        _ => "主区",
     }
 }
 

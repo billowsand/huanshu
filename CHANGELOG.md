@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `layout + elements[]`，读侧自动投回旧扁平字段。20 页 fixture 迁移前后渲染逐页 PNG 字节相等。
 - **编辑器元素组合**：第三步可新建「组合页」，切换骨架、增删/上移下移元素、编辑 13 种元素的列表表单；
   `chart` / `compare` / `swot` / `media` 的 payload 仍走高级 JSON。v2 页可直接保存、预览、导出。
+  元素带 slot 选择器（主区/侧栏/上方/下方），切换骨架按骨架重新分配；`grid` 一格一元素；
+  元素的默认 payload 与表单映射在 core（`slide_v2::default_element` / `editor_schema::element_form_spec`）。
 - `v2-combos.json` 组合 fixture：整幅卡片、图表+解读、数字+图表、四宫格数字。
 
 ### 变更

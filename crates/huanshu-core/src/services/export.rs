@@ -270,6 +270,25 @@ fn render_to_file(
     })
 }
 
+/// The layout id of a page: v2 pages carry `layout`, legacy ones `kind`.
+fn slide_layout(slide: &serde_json::Value) -> Option<&str> {
+    slide
+        .get("layout")
+        .and_then(serde_json::Value::as_str)
+        .or_else(|| slide.get("kind").and_then(serde_json::Value::as_str))
+}
+
+/// Whether the Typst renderer has a template for this layout.
+fn layout_is_supported(layout: &str) -> bool {
+    slide_typst::SUPPORTED_KINDS.contains(&layout)
+        || matches!(layout, "full" | "split" | "stack" | "grid")
+}
+
+/// Whether this page has no Typst template and renders as a placeholder.
+fn is_placeholder_slide(slide: &serde_json::Value) -> bool {
+    slide_layout(slide).is_none_or(|layout| !layout_is_supported(layout))
+}
+
 /// Slides whose template has no Typst layout; they render as visible placeholder
 /// pages in both the PDF and the exported project.
 fn placeholder_slides(slides: &[serde_json::Value]) -> Vec<PlaceholderSlide> {
@@ -277,13 +296,8 @@ fn placeholder_slides(slides: &[serde_json::Value]) -> Vec<PlaceholderSlide> {
         .iter()
         .enumerate()
         .filter_map(|(index, slide)| {
-            let layout = slide
-                .get("layout")
-                .and_then(serde_json::Value::as_str)
-                .or_else(|| slide.get("kind").and_then(serde_json::Value::as_str))?;
-            let supported = slide_typst::SUPPORTED_KINDS.contains(&layout)
-                || matches!(layout, "full" | "split" | "stack" | "grid");
-            (!supported).then(|| PlaceholderSlide {
+            let layout = slide_layout(slide)?;
+            (!layout_is_supported(layout)).then(|| PlaceholderSlide {
                 index,
                 kind: layout.to_string(),
             })
@@ -578,11 +592,7 @@ fn render_thumbnails(
                 "data:image/png;base64,{}",
                 base64::engine::general_purpose::STANDARD.encode(&page.png)
             ),
-            placeholder: slides
-                .get(page.index)
-                .and_then(|slide| slide.get("kind"))
-                .and_then(|kind| kind.as_str())
-                .is_none_or(|kind| !slide_typst::SUPPORTED_KINDS.contains(&kind)),
+            placeholder: slides.get(page.index).is_none_or(is_placeholder_slide),
             overflow: clipped.contains(&page.index),
         })
         .collect();
@@ -783,6 +793,29 @@ mod tests {
         assert_eq!(batch.pages.len(), 1);
         assert_eq!(batch.pages[0].index, 1);
         assert!(batch.pages[0].placeholder);
+    }
+
+    /// The typed thumbnail command migrates the deck before rasterizing; the
+    /// placeholder flag must then read `layout` (v2) instead of the dropped
+    /// `kind`, otherwise every page would be reported as a placeholder.
+    #[test]
+    fn migrated_pages_keep_their_placeholder_state() {
+        let cover = serde_json::json!({ "kind": "cover", "title": "封面" });
+        let unknown = serde_json::json!({
+            "layout": "future_frame",
+            "title": "未移植",
+            "elements": [{ "type": "list", "items": [{ "title": "要点" }] }]
+        });
+        let grid = serde_json::json!({
+            "layout": "grid",
+            "title": "宫格",
+            "elements": [{ "type": "stats", "slot": "cell", "stats": [{ "value": "1", "label": "指标" }] }]
+        });
+        let migrated = crate::slide_v2::migrate_deck(&serde_json::json!([cover, grid, unknown]));
+        let slides = migrated.as_array().unwrap();
+        assert!(!is_placeholder_slide(&slides[0]), "preset cover");
+        assert!(!is_placeholder_slide(&slides[1]), "generic grid frame");
+        assert!(is_placeholder_slide(&slides[2]), "unknown layout");
     }
 
     /// 同一页、同一宽度，像素与 PNG 解码后必须逐点相同：两条路只差一个编码器，

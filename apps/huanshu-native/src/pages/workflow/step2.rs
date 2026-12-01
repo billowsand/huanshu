@@ -490,7 +490,7 @@ impl Render for Step2 {
                         // 版式名用 Step2 自己的 `KIND_LABELS`（`step2_kind_label`），不是
                         // `editor_schema` 的中文名；蓝图版式优先。
                         let kind = blueprint_kind(item).or_else(|| field_str(plan, "kind"));
-                        progress::step2_kind_label(kind).to_string()
+                        frame_kind_label(kind)
                     }),
                     has_blueprint: is_present(item.blueprint.as_ref()),
                 }
@@ -864,11 +864,23 @@ fn is_present(value: Option<&Value>) -> bool {
     value.map(|value| !value.is_null()).unwrap_or(false)
 }
 
-/// 蓝图里的版式名。
+/// 蓝图里的版式名。预设页仍是 `kind`；通用组合页（v2）没有 `kind`，用 `layout`。
 fn blueprint_kind(item: &SlideProgressItem) -> Option<&str> {
     item.blueprint
         .as_ref()
-        .and_then(|slide| field_str(slide, "kind"))
+        .and_then(|slide| field_str(slide, "kind").or_else(|| field_str(slide, "layout")))
+}
+
+/// 版式显示名：通用骨架不在原版 `STEP2_KIND_LABELS` 里（那张表锁定原版），
+/// 在这里补中文名，其余照旧查 `step2_kind_label`。
+fn frame_kind_label(kind: Option<&str>) -> String {
+    match kind {
+        Some("full") => "整页".to_string(),
+        Some("split") => "左右".to_string(),
+        Some("stack") => "上下".to_string(),
+        Some("grid") => "宫格".to_string(),
+        other => progress::step2_kind_label(other).to_string(),
+    }
 }
 
 /// 看板卡片与详情的标题来源
@@ -1611,12 +1623,11 @@ fn detail_panel(args: DetailArgs<'_>, cx: &App) -> AnyElement {
         tone: "pending".to_string(),
         label: String::new(),
     });
-    let kind_label = progress::step2_kind_label(blueprint_kind(item).or_else(|| {
+    let kind_label = frame_kind_label(blueprint_kind(item).or_else(|| {
         item.layout_plan
             .as_ref()
             .and_then(|plan| field_str(plan, "kind"))
-    }))
-    .to_string();
+    }));
     let title = detail_title(item);
     let section_label = item
         .page_plan

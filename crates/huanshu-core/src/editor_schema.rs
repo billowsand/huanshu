@@ -2684,3 +2684,39 @@ pub const MEDIA_LAYOUTS: &[&str] = &[
 pub const SWOT_KEYS: &[&str] = &["strengths", "weaknesses", "opportunities", "threats"];
 pub const PANEL_KINDS: &[&str] = &["text", "flow", "matrix", "steps"];
 pub const COMPARE_MODES: &[&str] = &["side-by-side", "pros-cons", "versus"];
+
+/// Which legacy list form edits a v2 element payload.
+///
+/// The element editor reuses the per-kind list sections (their field labels,
+/// defaults and item templates), pointing them at `elements[i].<field>`; this
+/// table is the one place that maps an element type/variant to that form
+/// (`section_kind`, `section_key`, `payload_field`). It lives in core because
+/// changing a payload key or the form sections must change both sides.
+pub fn element_form_spec(
+    kind: &str,
+    variant: Option<&str>,
+) -> Option<(&'static str, &'static str, &'static str)> {
+    match kind {
+        "cards" => Some(match variant.unwrap_or("grid") {
+            "outcome" => ("outcome_grid", "cards", "cards"),
+            "stack" => ("issue_stack", "cards", "cards"),
+            "agenda" => ("section_intro", "cards", "cards"),
+            "icon" => ("center_grid", "center_items", "cards"),
+            _ => ("feature_grid", "cards", "cards"),
+        }),
+        "stats" => Some(("stat_board", "stats", "stats")),
+        "list" => Some(if variant == Some("numbered") {
+            ("section_list", "list_items", "items")
+        } else {
+            ("chart_focus", "points", "items")
+        }),
+        "timeline" => Some(("timeline", "timeline_events", "events")),
+        "steps" => Some(("step_flow", "steps", "steps")),
+        "phases" => Some(("process", "phases", "phases")),
+        "layers" => Some(("split_layers", "layers", "layers")),
+        "panels" => Some(("spotlight", "panels", "panels")),
+        "media" => Some(("media", "media_items", "media_items")),
+        "example" => Some(("focus_example", "ranking", "ranking")),
+        _ => None,
+    }
+}

@@ -431,9 +431,13 @@ LLM 回复即使不是合法 JSON（实测出现过单引号字符串），`cand
   新增/修改版式字段时两边都要过：v2 元素在 `slide_v2::migrate`，v1 扁平字段在 `editor_schema`。
   映射有逐页往返测试：`to_legacy(migrate(x)) == x`（`fixtures/all-layout-blueprints.json`）。
 - **编辑器（P3 最小版）**：`slide_v2::editor_deck` 在加载时把预设 v2 页投回旧表单、通用 `layout + elements[]` 页
-  原样保留；第三步检测到 `layout/elements` 就走 `render_v2_form`（骨架 chips、页面字段、元素上移/下移/删除、
-  13 种元素「+ 添加」、payload 在高级 JSON 里编辑）。侧栏「新建组合页」插入一页 `full + list`。
+  原样保留；第三步检测到 `layout/elements` 就走 `render_v2_form`（骨架 chips、页面字段、元素 slot 选择、
+  上移/下移/删除、13 种元素「+ 添加」、payload 在高级 JSON 里编辑）。侧栏「新建组合页」插入一页 `full + list`。
   保存/应用与服务端都用 `slide_v2::problems`；`update_project_blueprints` 同时接受 v1 与 v2。
+  元素默认 payload（`slide_v2::default_element`）与「元素 → 旧列表表单」映射（`editor_schema::element_form_spec`）
+  都在 core，界面不另写。切换骨架用 `slide_v2::layout_slots` 重排 slot（左右 = main/side 交替），
+  新增元素走 `slot_for_new_element`；`grid` 每个元素各占一格（不设 slot 容量），预设页每种元素只允许一个。
+  `GenerationStore` 的静态牌组也走 `editor_deck`（不是 `deck_to_legacy`），第二步与第三步、演示、PDF 才一致。
 
 ## 幻灯片字号体系（`type-sizes` / `--type-scale`）
 
