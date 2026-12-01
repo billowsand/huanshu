@@ -796,7 +796,7 @@ compare 左右、chart 非空…）都有检查；迁移后的 20 页全部通�
 - **v2 页面可保存、可导出**：新增 `v2_combination_pages_save_and_prepare_for_export` 覆盖保存、读取、导出准备。
 
 剩余（不计入 P3）：
-1. 每个元素的专用表单（目前 payload 走高级 JSON）；
+1. `chart` 的 `chart.data` 仍走高级 JSON（标题、来源有表单）；其余元素已有列表 / 对象表单；
 2. 生成端把预设之外的组合也写成 v2（当前生成仍产出预设，经迁移落库）。
 
 

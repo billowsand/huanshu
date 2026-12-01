@@ -2790,6 +2790,61 @@ impl Step3 {
                     ));
                 }
             }
+            // Object-shaped elements reuse the legacy object forms with the
+            // section key rewritten to the element path.
+            match kind.as_str() {
+                "compare" => {
+                    for (suffix, label) in [
+                        ("", "对照设置"),
+                        (".left", "左侧"),
+                        (".right", "右侧"),
+                    ] {
+                        let legacy_key = format!("compare_data{suffix}");
+                        if let Some(mut def) = self
+                            .schema
+                            .object_sections("compare")
+                            .iter()
+                            .find(|def| def.key == legacy_key)
+                            .cloned()
+                        {
+                            def.key = format!("elements[{index}]{suffix}");
+                            def.label = label.to_string();
+                            column = column.child(self.object_block(
+                                &draft, &def, locked, window, cx,
+                            ));
+                        }
+                    }
+                }
+                "swot" => {
+                    if let Some(mut def) = self
+                        .schema
+                        .object_sections("swot")
+                        .iter()
+                        .find(|def| def.key == "swot_data")
+                        .cloned()
+                    {
+                        def.key = format!("elements[{index}]");
+                        def.label = "四象限与策略".to_string();
+                        column =
+                            column.child(self.object_block(&draft, &def, locked, window, cx));
+                    }
+                }
+                "chart" => {
+                    if let Some(mut def) = self
+                        .schema
+                        .object_sections("chart_focus")
+                        .iter()
+                        .find(|def| def.key == "chart")
+                        .cloned()
+                    {
+                        def.key = format!("elements[{index}].chart");
+                        def.label = "图表设置".to_string();
+                        column =
+                            column.child(self.object_block(&draft, &def, locked, window, cx));
+                    }
+                }
+                _ => {}
+            }
         }
 
         let mut add = div().flex().flex_row().flex_wrap().gap(px(6.0));
@@ -3655,6 +3710,7 @@ fn element_form_spec(
         "phases" => Some(("process", "phases", "phases")),
         "layers" => Some(("split_layers", "layers", "layers")),
         "panels" => Some(("spotlight", "panels", "panels")),
+        "media" => Some(("media", "media_items", "media_items")),
         "example" => Some(("focus_example", "ranking", "ranking")),
         _ => None,
     }
