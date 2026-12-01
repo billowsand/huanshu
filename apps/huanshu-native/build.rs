@@ -3,12 +3,17 @@
 //! 1. Stack: Windows gives the main thread a 1 MiB stack. Unoptimised builds keep large stack
 //!    frames (GPUI element trees are built in deeply nested calls), and the third step's editor
 //!    form overflowed it in debug builds. Raise it to 8 MiB for every Windows MSVC build.
-//! 2. Resources: the executable carries `icon.ico` and a version block, so Explorer, the taskbar
+//! 2. Resources: the executables carry `icon.ico` and a version block, so Explorer, the taskbar
 //!    and the uninstall entry show the app icon and the package version instead of a generic blank
 //!    file. The icon is written with numeric id 1 on purpose - GPUI's Windows backend loads the
 //!    window and taskbar icon with `LoadImageW(module, MAKEINTRESOURCE(1), ...)`, so the executable's
 //!    icon *is* the window icon; there is no per-window icon option on this platform
 //!    (`WindowOptions::icon` is documented X11-only).
+//!
+//! The package has two binaries now (editor + player), so the resource block is emitted per binary
+//! with `compile_for`: the player must not show up as "幻述（原生版）" in Explorer, the installer's
+//! Details tab or the uninstall entry. Do not mix `compile()` with `compile_for()` (winresource warns
+//! about it), and do not call `compile()` at all here or both exes get the same metadata.
 //!
 //! winresource writes the generated `.rc` as UTF-8 behind `#pragma code_page(65001)`, which MSVC
 //! `rc.exe` honours, so the Chinese product name survives into the resource unchanged.
@@ -19,6 +24,7 @@ fn main() {
         return;
     }
 
+    // Applies to every binary in the package (both bins link with these args).
     println!("cargo:rustc-link-arg-bins=/STACK:8388608");
 
     // Static CRT so the exe runs on a clean machine without the VC++ 2015-2022 redistributable
@@ -42,19 +48,34 @@ fn main() {
         .join("icon.ico");
     println!("cargo:rerun-if-changed={}", icon.display());
 
-    let mut resource = winresource::WindowsResource::new();
-    resource
-        .set_icon(&icon.to_string_lossy())
+    let base = || {
+        let mut resource = winresource::WindowsResource::new();
+        resource
+            .set_icon(&icon.to_string_lossy())
+            .set("CompanyName", "Huanshu")
+            .set("LegalCopyright", "Copyright © 2026 Huanshu")
+            .set(
+                "Comments",
+                "Native GPUI build: no WebView2, no bundled browser.",
+            );
+        resource
+    };
+
+    let mut editor = base();
+    editor
         .set("ProductName", "幻述（原生版）")
         .set("FileDescription", "幻述（原生版）")
-        .set("CompanyName", "Huanshu")
-        .set("LegalCopyright", "Copyright © 2026 Huanshu")
-        .set("OriginalFilename", "huanshu-native.exe")
-        .set(
-            "Comments",
-            "Native GPUI build: no WebView2, no bundled browser.",
-        );
-    resource
-        .compile()
-        .expect("embed the Windows icon and version resource");
+        .set("OriginalFilename", "huanshu-native.exe");
+    editor
+        .compile_for("huanshu-native")
+        .expect("embed the icon and version resource of the editor");
+
+    let mut player = base();
+    player
+        .set("ProductName", "幻述播放器")
+        .set("FileDescription", "幻述播放器")
+        .set("OriginalFilename", "huanshu-player.exe");
+    player
+        .compile_for("huanshu-player")
+        .expect("embed the icon and version resource of the player");
 }

@@ -9,13 +9,17 @@
 #   key:k       SendKeys syntax: {ESC}, {RIGHT}, ^s (Ctrl+S), plain text
 #   wait:s      sleep s seconds (decimals ok)
 #   shot:name   screenshot to <Out>/<name>-0.png
+# `-ExePath` (relative to the repo root) and `-File` drive another binary that takes a file
+# argument instead of `--route`; the player is checked that way (no `--route` there).
 # ASCII only: Windows PowerShell 5.1 misreads BOM-less UTF-8 scripts.
 param(
     [string]$Route = "home",
     [string]$Steps = "",
     [string]$Out = "target\drive",
     [string]$Theme = "dark-blue",
-    [int]$Boot = 8
+    [int]$Boot = 8,
+    [string]$ExePath = "",
+    [string]$File = ""
 )
 $ErrorActionPreference = "Stop"
 Add-Type @'
@@ -32,14 +36,23 @@ public class Drive {
 [void][Drive]::SetProcessDPIAware()
 
 $Root = (Resolve-Path (Join-Path $PSScriptRoot "..\..\..")).Path
-$Exe = Join-Path $Root "target\release\huanshu-native.exe"
+if ($ExePath) {
+    $Exe = if ([System.IO.Path]::IsPathRooted($ExePath)) { $ExePath } else { Join-Path $Root $ExePath }
+} else {
+    $Exe = Join-Path $Root "target\release\huanshu-native.exe"
+}
 $Tool = Join-Path $PSScriptRoot "screenshot.ps1"
 if (-not [System.IO.Path]::IsPathRooted($Out)) { $Out = Join-Path $Root $Out }
 New-Item -ItemType Directory -Force $Out | Out-Null
 # Never touch the real data.
 $env:HUANSHU_HOME = Join-Path $Root "target\sandbox-home"
 
-$proc = Start-Process -FilePath $Exe -ArgumentList "--route", $Route, "--theme", $Theme, "--quit-after", "300" -PassThru
+if ($File) {
+    $launch = @($File)
+} else {
+    $launch = @("--route", $Route, "--theme", $Theme, "--quit-after", "300")
+}
+$proc = Start-Process -FilePath $Exe -ArgumentList $launch -PassThru
 Start-Sleep -Seconds $Boot
 $proc.Refresh()
 $handle = $proc.MainWindowHandle

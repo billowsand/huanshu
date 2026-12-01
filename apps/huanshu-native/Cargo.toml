@@ -13,6 +13,11 @@ publish = false
 name = "huanshu-native"
 path = "src/main.rs"
 
+# 独立播放器：同一份界面库（主题、控件、平台层），只读 PDF 与 `.keynn`。
+[[bin]]
+name = "huanshu-player"
+path = "src/bin/player.rs"
+
 [dependencies]
 # GPUI Kit 0.7.3 是 zed@93d7456 的快照，不是官方 GPUI：一律通过 `gpui-kit` 使用，
 # 不直接依赖 `gpui`（直接依赖会拿到两套互不兼容的 App/Context 类型）。
@@ -24,6 +29,7 @@ huanshu-core = { path = "../../crates/huanshu-core" }
 slide-typst = { path = "../../crates/slide-typst" }
 # 把 `render_pixels` 的 RGBA 换成 GPUI 要的 BGRA。
 image = "0.25"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # 首页的更新时间按本地时区显示。
 chrono = "0.4"
@@ -32,6 +38,11 @@ tokio = { version = "1", features = ["rt-multi-thread", "time"] }
 # 生成事件通道（`tasks::listen_events`）。
 futures = "0.3"
 anyhow = "1.0"
+# 播放器的 PDF 光栅化。typst-render 0.15 依赖的是 0.7.1（慢 25 倍，见
+# `docs/tasks/pdf-player.md` 的实测），这里显式要 0.9：两版并存只多编一次。
+hayro = "0.9.0"
+# 读 `.keynn`（与 core 导出侧同一个 zip 格式）。
+zip = "2"
 
 # 原生文件对话框（导入导出、上传文稿、选目录）。Windows / Linux 只用 rfd 的
 # **异步**面板（`AsyncFileDialog`）：同步的 `FileDialog::pick_*` 会在 GPUI 回调里跑

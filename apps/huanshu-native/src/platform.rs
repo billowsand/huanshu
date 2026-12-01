@@ -117,6 +117,11 @@ pub const KEYNN: FileFilter = FileFilter {
     name: "幻述项目",
     extensions: &["keynn"],
 };
+/// 播放器能打开的东西：PDF 与幻术工程包放同一个过滤器里，用户不用先想「这是哪种文件」。
+pub const SLIDES: FileFilter = FileFilter {
+    name: "幻灯片（PDF / 幻述项目）",
+    extensions: &["pdf", "keynn"],
+};
 /// 完整 Typst 工程（zip：源码 + 素材 + 图标 + README，解压后可直接编译）。
 pub const TYPST_PROJECT: FileFilter = FileFilter {
     name: "Typst 工程",

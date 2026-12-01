@@ -8,7 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### 新增
-- **表格页 `table_focus`**：文稿里的 GFM 管道表格按位置挂到 H2/H3，短正文随文本页、长正文单独成页；
+- **独立播放器 `huanshu-player`**：与编辑器同一个 crate 的第二个可执行程序，只读播放
+  PDF 与 `.keynn`（含加密包，弹密码框）。打开即全屏，`←→`/空格/PageUp/PageDown/Home/End 翻页、
+  点舞台翻页、触摸滑动、胶片条跳页、`F` 全屏、`Esc` 先退全屏再回首页；首页有最近打开、支持拖入文件。
+  四种铺法：等比（黑边）/ 拉伸铺满 / 裁切铺满 / 补边。PDF 的拉伸直接在各向异性光栅化里完成
+  （`render_into` + `Affine`），字不变糊；裁切只渲染可见区域。主题只作用于播放器外壳，
+  `.keynn` 因为是源数据，换主题会重新渲染幻灯片。设置存 `<数据目录>/player.json`，不碰数据库。
+  打包：`scripts/package-native.ps1 -Player` 出便携 exe 与 `HuanshuPlayer_<版本>_x64-setup.exe`
+  （独立产品键与安装目录，可与编辑器并存）。
+- 表格页 `table_focus`：文稿里的 GFM 管道表格按位置挂到 H2/H3，短正文随文本页、长正文单独成页；
   带表格的页固定 `table_focus`（左侧解读要点 + 右侧表格卡），表格数据由代码从 page plan 挂载，
   模型只写解读要点，repair 不能改写或丢掉表格。表格页不能转换成图文页。
 - **引文页 `quote_focus`**：文稿里的 Markdown 引用块（`>` 行）在带署名（`——` 开头）或被成对引号包住时
@@ -29,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `v2-combos.json` 组合 fixture：整幅卡片、图表+解读、表格+解读、引文+解读、数字+图表、四宫格数字。
 
 ### 变更
+- 演示（播放器与编辑器一致）的左右翻页箭头只在指针贴到屏幕左/右边缘那一小块时出现，
+  平时不再压在幻灯片内容上；点击该区域翻页，其余位置点击仍是下一页。
 - 导出、缩略图、演示、编辑器预览统一走 v2（`prepare_export_values` 末尾 `migrate_deck`）。
 - `content-load` 跳过 `schema/layout/type/slot/variant`，`elements` 只按子项计数，迁移不改变字号。
 - 元素渲染器拆到 `typst/elements/`，图片占位/contain/宫格合并到 `typst/lib/media.typ`。

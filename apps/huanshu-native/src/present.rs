@@ -33,6 +33,9 @@ const PREFETCH_AHEAD: usize = 3;
 const PREFETCH_BEHIND: usize = 1;
 /// 底部控制条高度（原版 `.pres-controls`）。
 const CONTROLS_H: f32 = 60.0;
+/// 指针离舞台左右边缘多近才显示翻页箭头（逻辑像素），以及命中区高度。
+const EDGE_ZONE_W: f32 = 96.0;
+const EDGE_ZONE_H: f32 = 120.0;
 /// 快捷键提示显示多久（原版 3 秒）。
 const SHORTCUT_HINT: Duration = Duration::from_secs(3);
 /// 滑动翻页的最小水平位移（原版 `handleTouchEnd` 的 50）。
@@ -67,6 +70,9 @@ pub struct Presentation {
     opened_at: Instant,
     /// 鼠标是否停在浮动控制条上（原版 `.pres-controls--floating:hover`）。
     controls_hovered: bool,
+    /// 指针是否贴在舞台左右边缘：翻页箭头只在贴边时出现，平时不压在幻灯片上。
+    edge_left: bool,
+    edge_right: bool,
     /// 进行中的触摸滑动，见 [`Presentation::on_swipe`]。
     swipe: Swipe,
     /// 刚完成一次滑动翻页：吞掉紧随其后的那一次「点舞台下一页」（原版 `didSwipe`）。
@@ -166,6 +172,8 @@ impl Presentation {
             focus: cx.focus_handle(),
             opened_at: Instant::now(),
             controls_hovered: false,
+            edge_left: false,
+            edge_right: false,
             swipe: Swipe::default(),
             did_swipe: false,
         }
@@ -352,21 +360,60 @@ impl Render for Presentation {
                 .on_scroll_wheel(cx.listener(|this, event: &ScrollWheelEvent, _window, cx| {
                     this.on_swipe(event, cx)
                 }))
+                // 翻页箭头只在指针贴到「箭头所在的那一小块」时出现：常显会压住幻灯片内容
+                // （现场反馈）。命中区只有 96×120，其余位置点击仍是「下一页」。
+                // 用 hover 命中区而不是 `on_mouse_move`：鼠标移动不会从舞台的图片子节点冒泡上来。
                 .child(
-                    nav_arrow("pres-prev", "chevron-left", true, cx).on_click(cx.listener(
-                        |this, _event, _window, cx| {
-                            cx.stop_propagation();
-                            this.step(-1, cx);
-                        },
-                    )),
+                    div()
+                        .id("pres-edge-left")
+                        .absolute()
+                        .top(gpui_kit::relative(0.5))
+                        .mt(px(-EDGE_ZONE_H / 2.0))
+                        .left_0()
+                        .w(px(EDGE_ZONE_W))
+                        .h(px(EDGE_ZONE_H))
+                        .on_hover(cx.listener(|this, hovered: &bool, _window, cx| {
+                            if this.edge_left != *hovered {
+                                this.edge_left = *hovered;
+                                cx.notify();
+                            }
+                        }))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _event, _window, cx| {
+                                cx.stop_propagation();
+                                this.step(-1, cx);
+                            }),
+                        )
+                        .when(self.edge_left, |zone| {
+                            zone.child(nav_arrow("chevron-left", true, cx))
+                        }),
                 )
                 .child(
-                    nav_arrow("pres-next", "chevron-right", false, cx).on_click(cx.listener(
-                        |this, _event, _window, cx| {
-                            cx.stop_propagation();
-                            this.step(1, cx);
-                        },
-                    )),
+                    div()
+                        .id("pres-edge-right")
+                        .absolute()
+                        .top(gpui_kit::relative(0.5))
+                        .mt(px(-EDGE_ZONE_H / 2.0))
+                        .right_0()
+                        .w(px(EDGE_ZONE_W))
+                        .h(px(EDGE_ZONE_H))
+                        .on_hover(cx.listener(|this, hovered: &bool, _window, cx| {
+                            if this.edge_right != *hovered {
+                                this.edge_right = *hovered;
+                                cx.notify();
+                            }
+                        }))
+                        .on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, _event, _window, cx| {
+                                cx.stop_propagation();
+                                this.step(1, cx);
+                            }),
+                        )
+                        .when(self.edge_right, |zone| {
+                            zone.child(nav_arrow("chevron-right", false, cx))
+                        }),
                 )
                 .when(self.opened_at.elapsed() < SHORTCUT_HINT, |area| {
                     area.child(
@@ -683,21 +730,16 @@ impl Presentation {
     }
 }
 
-/// 舞台两侧的圆形翻页按钮（原版 `.pres-nav`）。
+/// 舞台两侧的圆形翻页提示（原版 `.pres-nav`）。
 ///
 /// 原版里它们是舞台的**兄弟**节点（`.pres-stage` 与 `.pres-nav` 平级），点箭头不会触发
-/// 「点舞台下一页」；原生版把箭头放在舞台区域内（要跟舞台一起居中），所以箭头自己
-/// `occlude`：点箭头时舞台的 `on_mouse_down` 收不到（否则左箭头 −1 加 +1 抵掉、右箭头 +2）。
-fn nav_arrow(
-    id: &'static str,
-    icon: &str,
-    left: bool,
-    cx: &App,
-) -> gpui_kit::Stateful<gpui_kit::Div> {
+/// 「点舞台下一页」。原生版把箭头放进舞台区域（要跟舞台一起居中），点击由外层的
+/// [`EDGE_ZONE_W`] 命中区接管：命中区自己 `stop_propagation`，所以不会被舞台的
+/// `on_mouse_down` 叠加成「−1 再加 +1」。箭头本身只是画，不注册命中盒——
+/// 这样指针停在箭头上也不会让命中区退出悬停（会闪）。
+fn nav_arrow(icon: &str, left: bool, cx: &App) -> gpui_kit::Div {
     let c = cx.studio().colors;
     let button = div()
-        .id(id)
-        .occlude()
         .absolute()
         .top(gpui_kit::relative(0.5))
         .mt(px(-24.0))
@@ -710,7 +752,6 @@ fn nav_arrow(
         .border_1()
         .border_color(c.border)
         .text_color(c.muted)
-        .cursor_pointer()
         .child(carbon(icon));
     if left {
         button.left(px(16.0))

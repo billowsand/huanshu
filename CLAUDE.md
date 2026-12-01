@@ -132,6 +132,49 @@ cargo run -p huanshu-core --example export_project -- target\gen-home 17 target\
 - 量内存要量**本进程**：PowerShell 里的 `$PID` 是 PowerShell 自己。只读查看器阶段实测（release，5 分钟每 100ms 翻一页）工作集稳定在 385–412 MiB。
   原生版的向导取 core 的目录，没有原版「向导指向真实目录」的问题。
 
+## 独立播放器（`huanshu-player`）
+
+演示被扩展成了一个独立应用：只读 PDF 与 `.keynn`，不碰数据库、不生成、不编辑。
+**主题只换播放器外壳**（舞台底纹、控制条、胶片条），PDF 的幻灯片内容不跟着变——它是烘焙好的画面；
+`.keynn` 是源数据，换主题会重新渲染幻灯片。
+
+- **crate 结构**：`apps/huanshu-native` 现在是 **lib + 两个 bin**（`src/lib.rs` 里 `pub fn run()`，
+  `src/main.rs` 与 `src/bin/player.rs` 各一行）。播放器复用 app 的主题 token、控件、Carbon 图标、
+  `platform`（异步文件对话框、全屏、退出语义）与 `password_dialog`；自己的代码全在 `src/player/`
+  （`mod.rs` 根视图+首页、`source.rs` 页面来源、`keynn.rs` 工程包、`presentation.rs` 播放视图、
+  `settings.rs` 设置）。打包：`scripts/package-native.ps1 -Player` 出便携 exe 与
+  `HuanshuPlayer_<版本>_x64-setup.exe`（独立产品键 `HuanshuPlayer`、装到 `%LOCALAPPDATA%\HuanshuPlayer`，
+  与编辑器的 `HuanshuNative` 并存，互不覆盖）。`build.rs` 用 `compile_for("huanshu-player")`
+  单独写版本资源（ProductName / FileDescription 都是「幻述播放器」），**不要**改回 `compile()`，
+  否则两个 exe 会共用编辑器的元数据。
+- **PDF 引擎是 hayro 0.9**（Apache-2.0/MIT，纯 Rust）。注意 `typst-render 0.15.1` 已经依赖 hayro **0.7.1**，
+  它没有图像缩放的 SIMD 路径，同一份 32:9 图文牌组要 **1000–1500 ms/页**；0.9 只要 **40–60 ms/页**
+  （4K 171 ms，25 页缩略图 162 ms）。所以播放器**显式依赖 0.9**，两版并存只是多编一次。
+  改版本时只改 `player/source.rs` 的适配层。实测见 `docs/tasks/pdf-player.md`。
+- **拉伸在光栅化里做，不是缩位图**：PDF 用 `render_into` 传 `Affine`（x/y 各自缩放），
+  按目标像素网格出图，字仍是 1:1；「裁切铺满」只渲染裁切框那一块（整页网格是虚拟的，不分配内存）。
+  `.keynn` 走 Typst，只能等比出图，拉伸退回「按宽度出图 + 舞台贴满」，与编辑器里的演示一致。
+  四种铺法：等比（黑边）/ 拉伸 / 裁切铺满 / 补边（主题底纹透出来，这是与等比的唯一区别）。
+- **一条后台渲染线程**（文档在 hayro 里不是 `Send`，且解析缓存只能单线程用）：界面层发
+  `(页, 出图像素, 裁切框)`，收回 RGBA。**换代机制**：舞台尺寸或铺法一变就 `Source::begin_generation()`，
+  后台把旧代号的请求直接丢掉——否则切铺法后队列里会排一串按旧尺寸渲染的大图，当前页要等好几秒
+  （实测踩过：5 张 7680×2160 排在前面，页面卡在「渲染中…」）。
+- **预取规则**：当前页没出图时**只请求当前页**；出图后才预取 −1…+3。单页光栅上限约 8.3 MP（4K），
+  超出按比例降。淘汰的图必须 `drop_image`，不能直接 `drop`（GPUI 不回收图集）。
+- **`.keynn`**：zip（`manifest.json` + `content/project.json` + `content/blueprints.json`
+  + `content/media.json` + `content/media/images/<filename>`），加密包外面是一层 AES-256-GCM
+  （`CryptoService`）。素材按 `media:<id>` 用 `Assets::insert_bytes` 注入，牌组经
+  `slide_v2::migrate_deck` 后交给 `export::renderer().render_pixels`。加密包先弹 `password_dialog`，
+  密码错了把错误写回框里。
+- **设置**存 `<data_dir>/player.json`（主题、铺法、最近打开），字体只读 `state::load_bootstrap_settings()`，
+  **不调 `AppState::load()`**（不建库、不写用户数据）。首页支持拖入文件。
+- **翻页箭头只在指针贴边时出现**（现场反馈：常显会压住幻灯片内容）：舞台左右边缘各有一个
+  96×120 的透明命中区，`on_hover` 才把箭头画出来，点击这个命中区就是上一页/下一页，
+  其余位置点击仍是「下一页」。箭头本身**不注册命中盒、不 `occlude`**——否则指针停在箭头上
+  会让命中区退出悬停，箭头闪烁。编辑器里的演示（`present.rs`）是同一套改法，两边别只改一处。
+- 已知差距：播放器的播放视图与编辑器里 `present.rs` 还是两份实现（编辑器有全览缩略图、主题重渲），
+  合并成一份需要把 `present.rs` 接到 `player::source` 上；已在此记录，别让它们长期分叉。
+
 # Auto-Slidev 模板扩展说明
 
 ## 新增一个 Slide 模板的标准流程

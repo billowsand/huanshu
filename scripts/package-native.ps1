@@ -6,9 +6,13 @@
     This packages apps/huanshu-native, the only shipping application. It is pure Rust:
     `cargo build` is the whole build, with no frontend step and no bun in front of it.
 
-    Output names:
+    Output names (editor):
       - huanshu-native_windows_x64.exe            portable single-file exe, double-click to run
       - HuanshuNative_<version>_x64-setup.exe     NSIS installer (currentUser, silent /S)
+
+    Output names with -Player:
+      - huanshu-player_windows_x64.exe            portable player
+      - HuanshuPlayer_<version>_x64-setup.exe     NSIS installer, product key HuanshuPlayer
 
     The install directory, product key and uninstall entry are deliberately distinct from
     the retired Tauri build (which used %LOCALAPPDATA%\Huanshu and the key ...\Uninstall\Huanshu),
@@ -48,14 +52,21 @@
 .PARAMETER NoInstall
     Skip the installer and emit the portable executable only.
 
+.PARAMETER Player
+    Package the standalone player (`huanshu-player.exe`) instead of the editor. It gets its own
+    product key (`HuanshuPlayer`), install directory (`%LOCALAPPDATA%\HuanshuPlayer`), uninstall
+    entry and installer name, so both products can be installed side by side.
+
 .EXAMPLE
     powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-native.ps1
     powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-native.ps1 -NoInstall
+    powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-native.ps1 -Player
 #>
 [CmdletBinding()]
 param(
     [switch]$DebugProfile,
-    [switch]$NoInstall
+    [switch]$NoInstall,
+    [switch]$Player
 )
 
 $ErrorActionPreference = 'Stop'
@@ -69,21 +80,32 @@ $targetDir = Join-Path $repo 'target'                       # workspace root, NO
 $manifest  = Join-Path $repo 'apps/huanshu-native/Cargo.toml'
 $outDir    = Join-Path $repo 'dist-package'
 $workDir   = Join-Path $repo 'target/package-native'
-$exeName   = 'huanshu-native.exe'
+# `-Player` switches every name below to the player binary (portable only: one installer is
+# enough, and the installer's product identity belongs to the editor).
+$binName   = if ($Player) { 'huanshu-player' } else { 'huanshu-native' }
+$exeName   = "$binName.exe"
+$portableName = if ($Player) { 'huanshu-player_windows_x64.exe' } else { 'huanshu-native_windows_x64.exe' }
 
 # Product identity. The install directory and the uninstall key are ASCII; the display name is
 # Chinese and matches the version resource that apps/huanshu-native/build.rs embeds into the exe.
-$productKey = 'HuanshuNative'
-# U+5E7B U+8FF0 U+FF08 U+539F U+751F U+7248 U+FF09 literally means "Huanshu (native version)".
-# Written as code points because this file has to stay ASCII-only.
-$displayName = -join ([char]0x5E7B, [char]0x8FF0, [char]0xFF08, [char]0x539F, [char]0x751F, [char]0x7248, [char]0xFF09)
+# The player gets its own key, install directory and uninstall entry, so both can be installed
+# side by side and never overwrite each other.
+if ($Player) {
+    # U+5E7B U+8FF0 U+64AD U+653E U+5668 literally means "Huanshu Player".
+    $productKey = 'HuanshuPlayer'
+    $displayName = -join ([char]0x5E7B, [char]0x8FF0, [char]0x64AD, [char]0x653E, [char]0x5668)
+} else {
+    $productKey = 'HuanshuNative'
+    # U+5E7B U+8FF0 U+FF08 U+539F U+751F U+7248 U+FF09 literally means "Huanshu (native version)".
+    $displayName = -join ([char]0x5E7B, [char]0x8FF0, [char]0xFF08, [char]0x539F, [char]0x751F, [char]0x7248, [char]0xFF09)
+}
 
 # 0. fail fast: cargo cannot overwrite a live image ("failed to remove file ... os error 5").
 #    This also catches the installed copy, which has the same image name.
-$running = @(Get-Process -Name 'huanshu-native' -ErrorAction SilentlyContinue)
+$running = @(Get-Process -Name $binName -ErrorAction SilentlyContinue)
 if ($running.Count -gt 0) {
     $holders = ($running | ForEach-Object { "  pid $($_.Id)  $($_.Path)" }) -join "`n"
-    throw "huanshu-native.exe is still running - close the app, then re-run this script.`n$holders"
+    throw "$exeName is still running - close the app, then re-run this script.`n$holders"
 }
 
 # 1. version (the package version is the single source for the file name and the installer)
@@ -92,7 +114,7 @@ if ($raw -notmatch '(?m)^version\s*=\s*"([^"]+)"') { throw "no package version i
 $version = $Matches[1]
 
 # 2. build
-$cargoArgs = @('build', '-p', 'huanshu-native')
+$cargoArgs = @('build', '-p', 'huanshu-native', '--bin', $binName)
 if (-not $DebugProfile) { $cargoArgs += '--release' }
 Step "cargo $($cargoArgs -join ' ')"
 cargo @cargoArgs
@@ -105,7 +127,7 @@ if (-not (Test-Path $exePath)) { throw "executable not found: $exePath" }
 Step "collect -> $outDir"
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 New-Item -ItemType Directory -Force -Path $workDir | Out-Null
-Copy-Item $exePath (Join-Path $outDir 'huanshu-native_windows_x64.exe') -Force
+Copy-Item $exePath (Join-Path $outDir $portableName) -Force
 
 $setupName = "${productKey}_${version}_x64-setup.exe"
 $setupTmp  = Join-Path $workDir $setupName
