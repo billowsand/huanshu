@@ -1171,6 +1171,38 @@ pub fn editor_schema() -> EditorSchema {
                     "footer": json!("示例数据，仅用于版式预览；真实数据请在文档中以 GFM 管道表提供。"),
                 }),
             },
+            KindEntry {
+                kind: "quote_focus".to_string(),
+                label: "引文页".to_string(),
+                icon: "i-carbon:quotes".to_string(),
+                desc: "大字引文 + 解读要点（引文来自 Markdown 引用块）".to_string(),
+                fields: [
+                    "kind", "section", "title", "subtitle", "points", "quote", "footer", "takeaway",
+                ]
+                .iter()
+                .map(|s| s.to_string())
+                .collect(),
+                defaults: json!({
+                    "section": json!("15"),
+                    "title": json!("观点"),
+                    "subtitle": json!("让一句原话承担本页的论证，解读只补充它在文中的位置。"),
+                    "points": json!([
+                        json!({
+                            "title": json!("这句话在说什么"),
+                            "body": json!("用一句话解释引文的主张，不要复述原句。"),
+                        }),
+                        json!({
+                            "title": json!("为什么重要"),
+                            "body": json!("说明它与本节论点的关系。"),
+                        }),
+                    ]),
+                    "quote": json!({
+                        "text": json!("我们塑造工具，此后工具塑造我们。"),
+                        "attribution": json!("马歇尔·麦克卢汉"),
+                    }),
+                    "footer": json!("示例引文，仅用于版式预览；真实引文请在文档中用 `> 引文` + `> —— 出处` 提供。"),
+                }),
+            },
         ],
         simple_fields: simple_fields(),
         list_sections: vec![
@@ -2226,6 +2258,41 @@ pub fn editor_schema() -> EditorSchema {
                 }],
             ),
             (
+                "quote_focus".to_string(),
+                vec![ListSectionDef {
+                    key: "points".to_string(),
+                    label: "解读要点".to_string(),
+                    empty_text: "还没有解读要点".to_string(),
+                    new_item: json!({
+                        "title": json!(""),
+                        "body": json!(""),
+                    }),
+                    fields: vec![
+                        EditorField {
+                            key: "title".to_string(),
+                            label: "标题".to_string(),
+                            field_type: "text".to_string(),
+                            placeholder: Some("为什么重要".to_string()),
+                            rows: None,
+                            options: None,
+                        },
+                        EditorField {
+                            key: "body".to_string(),
+                            label: "说明".to_string(),
+                            field_type: "textarea".to_string(),
+                            placeholder: Some("一句解读".to_string()),
+                            rows: Some(2),
+                            options: None,
+                        },
+                    ],
+                    string_lists: vec![],
+                    nested_lists: vec![],
+                    icon_query_keys: Some(
+                        ["title", "body"].iter().map(|s| s.to_string()).collect(),
+                    ),
+                }],
+            ),
+            (
                 "media".to_string(),
                 vec![
                     ListSectionDef {
@@ -2582,6 +2649,33 @@ pub fn editor_schema() -> EditorSchema {
                         rows: None,
                         options: None,
                     }],
+                    string_lists: vec![],
+                    list_sections: vec![],
+                }],
+            ),
+            (
+                "quote_focus".to_string(),
+                vec![ObjectSectionDef {
+                    key: "quote".to_string(),
+                    label: "引文设置".to_string(),
+                    fields: vec![
+                        EditorField {
+                            key: "text".to_string(),
+                            label: "引文正文".to_string(),
+                            field_type: "textarea".to_string(),
+                            placeholder: Some("我们塑造工具，此后工具塑造我们。".to_string()),
+                            rows: Some(3),
+                            options: None,
+                        },
+                        EditorField {
+                            key: "attribution".to_string(),
+                            label: "作者 / 出处".to_string(),
+                            field_type: "text".to_string(),
+                            placeholder: Some("马歇尔·麦克卢汉".to_string()),
+                            rows: None,
+                            options: None,
+                        },
+                    ],
                     string_lists: vec![],
                     list_sections: vec![],
                 }],

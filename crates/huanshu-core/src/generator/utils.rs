@@ -656,7 +656,9 @@ pub fn normalize_blueprint_value(value: &mut Value, expected_kind: &SlideKind) {
         SlideKind::CenterGrid => normalize_center_grid_slide(slide),
         SlideKind::Timeline => normalize_timeline_slide(slide),
         SlideKind::Swot => normalize_swot_slide(slide),
-        SlideKind::ChartFocus | SlideKind::TableFocus => normalize_chart_focus_slide(slide),
+        SlideKind::ChartFocus | SlideKind::TableFocus | SlideKind::QuoteFocus => {
+            normalize_chart_focus_slide(slide)
+        }
         SlideKind::StatBoard => {}
         SlideKind::StepFlow
         | SlideKind::Process
@@ -1063,6 +1065,9 @@ pub fn blueprint_schema_hint(kind: &SlideKind) -> &'static str {
                     }
                     if entry.kind == "table_focus" {
                         rule["properties"].as_object_mut().unwrap().remove("table");
+                    }
+                    if entry.kind == "quote_focus" {
+                        rule["properties"].as_object_mut().unwrap().remove("quote");
                     }
                     // The media page's images and their composition come from the page
                     // plan (and the layout algorithm), not from the model.

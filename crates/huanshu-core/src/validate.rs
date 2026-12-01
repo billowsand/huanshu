@@ -274,6 +274,9 @@ pub fn validate_blueprints(
         if slide.kind == SlideKind::TableFocus {
             validate_table(idx, slide, &mut issues);
         }
+        if slide.kind == SlideKind::QuoteFocus {
+            validate_quote(idx, slide, &mut issues);
+        }
         if slide.kind == SlideKind::Swot {
             let Some(swot) = slide.swot_data.as_ref() else {
                 issues.push(issue(idx, "swot slide requires swot_data"));
@@ -332,6 +335,16 @@ fn validate_table(idx: usize, slide: &SlideBlueprint, issues: &mut Vec<Validatio
         return;
     };
     for problem in table.problems() {
+        issues.push(issue(idx, problem));
+    }
+}
+
+fn validate_quote(idx: usize, slide: &SlideBlueprint, issues: &mut Vec<ValidationIssue>) {
+    let Some(quote) = slide.quote.as_ref() else {
+        issues.push(issue(idx, "quote focus slide requires quote"));
+        return;
+    };
+    for problem in quote.problems() {
         issues.push(issue(idx, problem));
     }
 }

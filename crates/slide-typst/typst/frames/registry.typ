@@ -1,6 +1,6 @@
 // Frame registry: `slide.layout` → renderer.
 //
-// Generic frames place elements into slots; the 21 preset ids route through
+// Generic frames place elements into slots; the 22 preset ids route through
 // `preset.typ`, which reconstructs the flat fields of the matching legacy
 // layout. That keeps old decks pixel-identical while new pages can use any
 // element combination.
@@ -33,6 +33,7 @@
   stat_board: preset.render,
   chart_focus: preset.render,
   table_focus: preset.render,
+  quote_focus: preset.render,
   focus_example: preset.render,
   split_layers: preset.render,
   spotlight: preset.render,

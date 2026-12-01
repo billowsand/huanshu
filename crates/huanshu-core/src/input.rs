@@ -38,6 +38,9 @@ pub struct Section {
     /// GFM 管道表（H2 直属、未进入任何 H3 之前出现的）
     #[serde(default)]
     pub tables: Vec<crate::types::TableSpec>,
+    /// 引文块（H2 直属、未进入任何 H3 之前出现的）
+    #[serde(default)]
+    pub quotes: Vec<crate::types::QuoteSpec>,
     /// 本节引用的配图（`![说明](media:12)`，按出现顺序）。
     #[serde(default)]
     pub images: Vec<crate::types::PageImage>,
@@ -52,6 +55,8 @@ pub struct Subsection {
     #[serde(default)]
     pub tables: Vec<crate::types::TableSpec>,
     #[serde(default)]
+    pub quotes: Vec<crate::types::QuoteSpec>,
+    #[serde(default)]
     pub images: Vec<crate::types::PageImage>,
 }
 
@@ -60,6 +65,14 @@ struct TableCapture {
     columns: Vec<String>,
     align: Vec<String>,
     rows: Vec<Vec<String>>,
+}
+
+/// A Markdown blockquote being read. `raw` keeps the original lines (including the
+/// `>` prefix) so a blockquote that turns out to be a note, not a quotation, can go
+/// back into the body exactly as before.
+struct QuoteCapture {
+    raw: Vec<String>,
+    text: Vec<String>,
 }
 
 pub fn parse_markdown(raw: &str) -> Result<ParsedDocument> {
@@ -73,6 +86,8 @@ pub fn parse_markdown(raw: &str) -> Result<ParsedDocument> {
     let mut chart_fence = None::<Vec<String>>;
     // 正在读取的 GFM 管道表（表头与分隔行已解析，等待数据行）。
     let mut table_capture = None::<TableCapture>;
+    // 正在读取的 Markdown 引用块（连续 `>` 行）；块结束时判定是引文还是普通提示。
+    let mut quote_capture = None::<QuoteCapture>;
     // 上一行是图片、正等着紧随的斜体图注（`*…*`）。
     let mut awaiting_image_caption = false;
     // $$ 块级公式状态：公式块可能跨空行，期间空行不 flush、标题 / --- 不生效
@@ -231,6 +246,40 @@ pub fn parse_markdown(raw: &str) -> Result<ParsedDocument> {
                 &mut current_subsection,
             )?;
         }
+
+        // Markdown 引用块：连续以 `>` 开头的行。块结束后判定它是引文还是普通提示：
+        // 末尾有出处行（`—— 作者`）或正文整体被引号包住才算引文；其余原样留在正文里。
+        if let Some(mut capture) = quote_capture.take() {
+            if let Some(rest) = line.strip_prefix('>') {
+                capture.raw.push(raw_line.to_string());
+                capture
+                    .text
+                    .push(rest.strip_prefix(' ').unwrap_or(rest).to_string());
+                quote_capture = Some(capture);
+                continue;
+            }
+            attach_quote(
+                capture,
+                &mut current_section,
+                &mut current_subsection,
+                &mut paragraph_buf,
+            )?;
+        }
+        if line.starts_with('>') {
+            flush_paragraphs(
+                &mut paragraph_buf,
+                &mut current_section,
+                &mut current_subsection,
+                &mut intro,
+            );
+            let rest = line.strip_prefix('>').unwrap_or(line);
+            quote_capture = Some(QuoteCapture {
+                raw: vec![raw_line.to_string()],
+                text: vec![rest.strip_prefix(' ').unwrap_or(rest).to_string()],
+            });
+            continue;
+        }
+
         if is_table_separator(line) {
             // 表头就是缓冲里的上一行：空行会把缓冲冲掉，所以表头与分隔行必须相邻。
             if let Some(header) = paragraph_buf.pop() {
@@ -292,6 +341,7 @@ pub fn parse_markdown(raw: &str) -> Result<ParsedDocument> {
                 subsections: Vec::new(),
                 charts: Vec::new(),
                 tables: Vec::new(),
+                quotes: Vec::new(),
                 images: Vec::new(),
             });
             continue;
@@ -309,6 +359,7 @@ pub fn parse_markdown(raw: &str) -> Result<ParsedDocument> {
                 paragraphs: Vec::new(),
                 charts: Vec::new(),
                 tables: Vec::new(),
+                quotes: Vec::new(),
                 images: Vec::new(),
             });
             continue;
@@ -331,6 +382,14 @@ pub fn parse_markdown(raw: &str) -> Result<ParsedDocument> {
     }
     if let Some(capture) = table_capture.take() {
         attach_table(capture, &mut current_section, &mut current_subsection)?;
+    }
+    if let Some(capture) = quote_capture.take() {
+        attach_quote(
+            capture,
+            &mut current_section,
+            &mut current_subsection,
+            &mut paragraph_buf,
+        )?;
     }
 
     flush_paragraphs(
@@ -454,6 +513,95 @@ fn attach_table(
         bail!("表格必须位于某个 H2/H3 小节内（文档标题之后）");
     }
     Ok(())
+}
+
+/// Attach a finished blockquote as a `QuoteSpec`, or put it back into the body.
+///
+/// Only a blockquote that reads as a quotation becomes a quote page: its last line
+/// is an attribution (`—— 作者`, `-- author`, …) or the whole text is wrapped in a
+/// matching pair of quotation marks. A blockquote used as a callout/note has
+/// neither, so it stays in the paragraph flow exactly as before.
+fn attach_quote(
+    capture: QuoteCapture,
+    section: &mut Option<Section>,
+    subsection: &mut Option<Subsection>,
+    paragraph_buf: &mut Vec<String>,
+) -> Result<()> {
+    let mut lines = capture.text;
+    while lines.first().is_some_and(|line| line.trim().is_empty()) {
+        lines.remove(0);
+    }
+    while lines.last().is_some_and(|line| line.trim().is_empty()) {
+        lines.pop();
+    }
+    if lines.is_empty() {
+        return Ok(());
+    }
+
+    let mut attribution = None;
+    if let Some(last) = lines.last() {
+        if let Some(attr) = parse_quote_attribution(last) {
+            attribution = Some(attr);
+            lines.pop();
+        }
+    }
+    while lines.last().is_some_and(|line| line.trim().is_empty()) {
+        lines.pop();
+    }
+    let joined = lines.join("\n");
+    let (text, wrapped) = strip_quote_marks(joined.trim());
+    if (attribution.is_none() && !wrapped) || text.trim().is_empty() {
+        // Not a quotation (a callout or note): keep the original lines in the body.
+        paragraph_buf.extend(capture.raw);
+        return Ok(());
+    }
+
+    let quote = crate::types::QuoteSpec {
+        text: text.trim().to_string(),
+        attribution,
+    };
+    if let Some(sub) = subsection.as_mut() {
+        sub.quotes.push(quote);
+    } else if let Some(sec) = section.as_mut() {
+        sec.quotes.push(quote);
+    } else {
+        bail!("引文必须位于某个 H2/H3 小节内（文档标题之后）");
+    }
+    Ok(())
+}
+
+/// `—— 马歇尔·麦克卢汉` / `-- Marshall McLuhan` → the attribution text. A single
+/// hyphen is a list marker, not an attribution, so only em/en dashes and `--` count.
+fn parse_quote_attribution(line: &str) -> Option<String> {
+    let trimmed = line.trim();
+    let rest = trimmed
+        .strip_prefix("——")
+        .or_else(|| trimmed.strip_prefix('—'))
+        .or_else(|| trimmed.strip_prefix('–'))
+        .or_else(|| trimmed.strip_prefix("--"))?;
+    let attribution = rest.trim();
+    (!attribution.is_empty()).then(|| attribution.to_string())
+}
+
+/// Strip one matching pair of quotation marks (`“…”`, `「…」`, `"…"`, …). The quote
+/// element draws its own opening mark, so keeping the source pair would double it.
+fn strip_quote_marks(text: &str) -> (&str, bool) {
+    const PAIRS: &[(&str, &str)] = &[
+        ("“", "”"),
+        ("「", "」"),
+        ("『", "』"),
+        ("‘", "’"),
+        ("\"", "\""),
+    ];
+    for (open, close) in PAIRS {
+        if text.len() > open.len() + close.len()
+            && text.starts_with(open)
+            && text.ends_with(close)
+        {
+            return (&text[open.len()..text.len() - close.len()], true);
+        }
+    }
+    (text, false)
 }
 
 /// `![说明](media:12 "可选标题")` → 一张 `PageImage`（尺寸稍后由素材库补）。
@@ -649,5 +797,41 @@ mod tests {
         let doc = parse_markdown(raw).unwrap();
         assert!(doc.sections[0].tables.is_empty());
         assert_eq!(doc.sections[0].paragraphs, vec!["上文", "下文"]);
+    }
+
+    #[test]
+    fn attributed_blockquotes_become_quotes_and_leave_the_body() {
+        let raw = "# 标题\n\n## 章节\n\n### 小节\n\n> 我们塑造工具，此后工具塑造我们。\n> —— 马歇尔·麦克卢汉\n\n后续段落。\n";
+        let doc = parse_markdown(raw).unwrap();
+        let sub = &doc.sections[0].subsections[0];
+        assert_eq!(sub.quotes.len(), 1);
+        assert_eq!(sub.quotes[0].text, "我们塑造工具，此后工具塑造我们。");
+        assert_eq!(
+            sub.quotes[0].attribution.as_deref(),
+            Some("马歇尔·麦克卢汉")
+        );
+        assert_eq!(sub.paragraphs, vec!["后续段落。"]);
+    }
+
+    #[test]
+    fn quoted_blockquotes_become_quotes_without_an_attribution() {
+        let raw = "# 标题\n\n## 章节\n\n> “少即是多。”\n\n后续。\n";
+        let doc = parse_markdown(raw).unwrap();
+        let quote = &doc.sections[0].quotes[0];
+        // The element draws its own opening mark, so the source pair is stripped.
+        assert_eq!(quote.text, "少即是多。");
+        assert_eq!(quote.attribution, None);
+        assert_eq!(doc.sections[0].paragraphs, vec!["后续。"]);
+    }
+
+    #[test]
+    fn callout_blockquotes_stay_in_the_body() {
+        let raw = "# 标题\n\n## 章节\n\n> 注意：这是一条提示。\n\n后续。\n";
+        let doc = parse_markdown(raw).unwrap();
+        assert!(doc.sections[0].quotes.is_empty());
+        assert_eq!(
+            doc.sections[0].paragraphs,
+            vec!["> 注意：这是一条提示。", "后续。"]
+        );
     }
 }

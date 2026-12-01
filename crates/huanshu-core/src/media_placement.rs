@@ -109,10 +109,10 @@ pub fn attach_media(
             }
             if matches!(
                 kind.as_str(),
-                "cover" | "overview" | "closing" | "chart_focus" | "table_focus"
+                "cover" | "overview" | "closing" | "chart_focus" | "table_focus" | "quote_focus"
             ) {
                 return Err(
-                    "封面、目录、结尾、图表页与表格页不能转换为图文页，请选择「在下一页新建」"
+                    "封面、目录、结尾、图表页、表格页与引文页不能转换为图文页，请选择「在下一页新建」"
                         .to_string(),
                 );
             }
@@ -265,9 +265,9 @@ pub fn media_usage(deck: &[Value], reference: &str) -> Vec<usize> {
 /// Convert a non-media slide into a media slide, keeping title-ish fields and up to four
 /// points. The returned list names structural sections that were dropped.
 ///
-/// Refuses `cover` / `overview` / `closing` / `chart_focus` / `table_focus`: those either
-/// have no body or own their single visual element (the chart or the table), so a new
-/// media page is the honest option.
+/// Refuses `cover` / `overview` / `closing` / `chart_focus` / `table_focus` / `quote_focus`:
+/// those either have no body or own their single visual element (the chart, the table or
+/// the quotation), so a new media page is the honest option.
 pub fn convert_to_media(schema: &EditorSchema, slide: &Value) -> (Value, Vec<String>) {
     let kind = kind_of(slide);
     let mut media = slide_edit::create_kind_blueprint(schema, "media", Some(slide));
@@ -739,7 +739,7 @@ mod tests {
     }
 
     #[test]
-    fn convert_refuses_cover_chart_and_table_pages() {
+    fn convert_refuses_cover_chart_table_and_quote_pages() {
         let schema = schema();
         let deck = deck();
         assert!(attach_media(
@@ -767,6 +767,19 @@ mod tests {
         assert!(attach_media(
             &schema,
             &table,
+            0,
+            &[item("media:7")],
+            MediaInsertMode::Convert
+        )
+        .is_err());
+        let quote = vec![json!({
+            "kind": "quote_focus",
+            "title": "引文",
+            "quote": {"text": "少即是多。"}
+        })];
+        assert!(attach_media(
+            &schema,
+            &quote,
             0,
             &[item("media:7")],
             MediaInsertMode::Convert

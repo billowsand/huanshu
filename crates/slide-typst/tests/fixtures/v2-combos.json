@@ -141,5 +141,29 @@
         ]
       }
     ]
+  },
+  {
+    "schema": 2,
+    "layout": "split",
+    "title": "引文 + 解读（通用骨架）",
+    "elements": [
+      {
+        "type": "quote",
+        "slot": "main",
+        "quote": {
+          "text": "我们塑造工具，此后工具塑造我们。",
+          "attribution": "马歇尔·麦克卢汉"
+        }
+      },
+      {
+        "type": "list",
+        "slot": "side",
+        "variant": "bullets",
+        "items": [
+          { "title": "工具不是中性的", "body": "使用方式会反过来改变使用者。" },
+          { "title": "落到流程", "body": "把这句话带进工具选择。" }
+        ]
+      }
+    ]
   }
 ]

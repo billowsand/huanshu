@@ -69,6 +69,7 @@ pub fn derive_page_plans(doc: &ParsedDocument, granularity: HeadingLevel) -> Vec
                     &sec.paragraphs,
                     &sec.charts,
                     &sec.tables,
+                    &sec.quotes,
                     &sec.images,
                 );
                 stamp_chapter(&mut pages[first..], chapter);
@@ -87,6 +88,7 @@ pub fn derive_page_plans(doc: &ParsedDocument, granularity: HeadingLevel) -> Vec
                         &sec.paragraphs,
                         &sec.charts,
                         &sec.tables,
+                        &sec.quotes,
                         &sec.images,
                     );
                 } else {
@@ -103,6 +105,7 @@ pub fn derive_page_plans(doc: &ParsedDocument, granularity: HeadingLevel) -> Vec
                             &sec.paragraphs,
                             &sec.charts,
                             &sec.tables,
+                            &sec.quotes,
                             &sec.images,
                         );
                     } else {
@@ -126,6 +129,14 @@ pub fn derive_page_plans(doc: &ParsedDocument, granularity: HeadingLevel) -> Vec
                             &sec.paragraphs,
                             &sec.tables,
                         );
+                        append_quote_pages(
+                            &mut pages,
+                            &mut global_idx,
+                            &sec.title,
+                            None,
+                            &sec.paragraphs,
+                            &sec.quotes,
+                        );
                     }
                     for sub in &sec.subsections {
                         push_text_unit(
@@ -136,6 +147,7 @@ pub fn derive_page_plans(doc: &ParsedDocument, granularity: HeadingLevel) -> Vec
                             &sub.paragraphs,
                             &sub.charts,
                             &sub.tables,
+                            &sub.quotes,
                             &sub.images,
                         );
                     }
@@ -336,6 +348,7 @@ fn build_summary_page(idx: usize, sec: &Section) -> PagePlan {
         section_number: None,
         chart: None,
         table: None,
+        quote: None,
         images: Vec::new(),
     }
 }
@@ -352,6 +365,7 @@ fn build_content_page(
     paragraphs: &[String],
     chart: Option<crate::types::ChartSpec>,
     table: Option<crate::types::TableSpec>,
+    quote: Option<crate::types::QuoteSpec>,
     images: &[crate::types::PageImage],
 ) -> PagePlan {
     let text = paragraphs.join("\n\n");
@@ -371,6 +385,8 @@ fn build_content_page(
                 "chart"
             } else if table.is_some() {
                 "table"
+            } else if quote.is_some() {
+                "quote"
             } else {
                 "text_only"
             }
@@ -385,6 +401,7 @@ fn build_content_page(
         section_number: None,
         chart,
         table,
+        quote,
         images: images.to_vec(),
     }
 }
@@ -409,16 +426,20 @@ fn push_text_unit(
     paragraphs: &[String],
     charts: &[crate::types::ChartSpec],
     tables: &[crate::types::TableSpec],
+    quotes: &[crate::types::QuoteSpec],
     images: &[crate::types::PageImage],
 ) {
     let page_title = subsection_title.unwrap_or(section_title);
     let split = content_units(&paragraphs.join("\n")) > CHART_PAGE_SPLIT_UNITS;
     // A text page carries at most one data object; the rest get their own pages.
-    // Charts win over tables when both are present so neither can be dropped.
+    // Charts win over tables, tables over quotes, when several are present so
+    // none can be dropped.
     let mut rest_charts = charts;
     let mut rest_tables = tables;
+    let mut rest_quotes = quotes;
     let mut inline_chart = None;
     let mut inline_table = None;
+    let mut inline_quote = None;
     if !split {
         if let Some((first, rest)) = charts.split_first() {
             inline_chart = Some(first.clone());
@@ -426,6 +447,13 @@ fn push_text_unit(
         } else if let Some((first, rest)) = tables.split_first() {
             inline_table = Some(first.clone());
             rest_tables = rest;
+        } else if images.is_empty() {
+            // A page with author images is forced to `media`, which cannot also
+            // render a quote; the quotation gets its own page instead.
+            if let Some((first, rest)) = quotes.split_first() {
+                inline_quote = Some(first.clone());
+                rest_quotes = rest;
+            }
         }
     }
     pages.push(build_content_page(
@@ -436,6 +464,7 @@ fn push_text_unit(
         paragraphs,
         inline_chart,
         inline_table,
+        inline_quote,
         images,
     ));
     *global_idx += 1;
@@ -454,6 +483,14 @@ fn push_text_unit(
         subsection_title,
         paragraphs,
         rest_tables,
+    );
+    append_quote_pages(
+        pages,
+        global_idx,
+        section_title,
+        subsection_title,
+        paragraphs,
+        rest_quotes,
     );
 }
 
@@ -491,6 +528,7 @@ fn build_chart_page(
         section_number: None,
         chart: Some(chart),
         table: None,
+        quote: None,
         images: Vec::new(),
     }
 }
@@ -555,6 +593,7 @@ fn build_table_page(
         section_number: None,
         chart: None,
         table: Some(table),
+        quote: None,
         images: Vec::new(),
     }
 }
@@ -575,6 +614,67 @@ fn append_table_pages(
             subsection_title,
             context,
             table.clone(),
+        ));
+        *global_idx += 1;
+    }
+}
+
+/// A page that carries only a quotation; `context` is the text unit it came from,
+/// truncated, so the model can interpret the quote in context.
+fn build_quote_page(
+    idx: usize,
+    section_title: &str,
+    subsection_title: Option<&str>,
+    context: &[String],
+    quote: crate::types::QuoteSpec,
+) -> PagePlan {
+    let context: String = context
+        .join("\n\n")
+        .chars()
+        .take(CHART_CONTEXT_CHARS)
+        .collect();
+    let title = subsection_title.unwrap_or(section_title).to_string();
+    PagePlan {
+        page_id: idx.to_string(),
+        section_title: section_title.to_string(),
+        subsection_title: subsection_title.map(str::to_string),
+        page_title: title,
+        objective: "引用一段话并说明它在本节中的作用".to_string(),
+        key_points: Vec::new(),
+        takeaway: None,
+        content_shape: Some("quote".to_string()),
+        layout_intent: None,
+        visual_need: Some("quote".to_string()),
+        object_count: Some("single".to_string()),
+        argument_mode: Some("parallel".to_string()),
+        density: Some("low".to_string()),
+        source_excerpt: (!context.is_empty()).then_some(context),
+        preferred_assets: Vec::new(),
+        page_role: Some("content".to_string()),
+        section_number: None,
+        chart: None,
+        table: None,
+        quote: Some(quote),
+        images: Vec::new(),
+    }
+}
+
+/// 引文单独成页：为 `quotes` 各建一页，紧跟在文本页之后。
+fn append_quote_pages(
+    pages: &mut Vec<PagePlan>,
+    global_idx: &mut usize,
+    section_title: &str,
+    subsection_title: Option<&str>,
+    context: &[String],
+    quotes: &[crate::types::QuoteSpec],
+) {
+    for quote in quotes {
+        pages.push(build_quote_page(
+            *global_idx,
+            section_title,
+            subsection_title,
+            context,
+            quote.clone(),
         ));
         *global_idx += 1;
     }
@@ -842,6 +942,7 @@ pub async fn assemble_slides(
         media_items: Vec::new(),
         chart: None,
         table: None,
+        quote: None,
         placeholder: None,
         side_width: None,
         badges: cover_badges,
@@ -949,6 +1050,7 @@ pub async fn make_overview_slide(
         media_items: Vec::new(),
         chart: None,
         table: None,
+        quote: None,
         placeholder: None,
         side_width: None,
         badges: Vec::new(),
@@ -996,6 +1098,7 @@ pub fn make_closing_slide(aspect_ratio: AspectRatio) -> SlideBlueprint {
         media_items: Vec::new(),
         chart: None,
         table: None,
+        quote: None,
         placeholder: None,
         side_width: None,
         badges: vec!["Q&A".to_string()],
@@ -1259,6 +1362,13 @@ fn forced_kind_reason(page_plan: &PagePlan) -> Option<(SlideKind, &'static str)>
         return Some((
             SlideKind::TableFocus,
             "page with a GFM table always uses table_focus",
+        ));
+    }
+    // 文稿里给了这一页一则引文：只有 quote_focus 渲染引文，换别的模板等于静默丢数据。
+    if page_plan.quote.is_some() {
+        return Some((
+            SlideKind::QuoteFocus,
+            "page with a Markdown blockquote always uses quote_focus",
         ));
     }
     // 文稿里给这一页配了图：只有 media 版式渲染图片，换别的模板等于静默丢图。
@@ -1801,6 +1911,7 @@ mod tests {
                 subsections: Vec::new(),
                 charts: Vec::new(),
                 tables: Vec::new(),
+                quotes: Vec::new(),
                 images: Vec::new(),
             })
             .collect(),
@@ -1818,6 +1929,7 @@ mod tests {
                 subsections: Vec::new(),
                 charts: Vec::new(),
                 tables: Vec::new(),
+                quotes: Vec::new(),
                 images: Vec::new(),
             }],
         };
@@ -1833,7 +1945,7 @@ mod tests {
     }
 
     fn content_page(idx: usize) -> PagePlan {
-        build_content_page(idx, "章节", None, &format!("页面{idx}"), &[], None, None, &[])
+        build_content_page(idx, "章节", None, &format!("页面{idx}"), &[], None, None, None, &[])
     }
 
     #[test]
@@ -1858,6 +1970,7 @@ mod tests {
             paragraphs: Vec::new(),
             charts: Vec::new(),
             tables: Vec::new(),
+            quotes: Vec::new(),
             images: Vec::new(),
             subsections: ["阶段一", "阶段二"]
                 .iter()
@@ -1866,6 +1979,7 @@ mod tests {
                     paragraphs: Vec::new(),
                     charts: Vec::new(),
                     tables: Vec::new(),
+                    quotes: Vec::new(),
                     images: Vec::new(),
                 })
                 .collect(),
@@ -2447,6 +2561,37 @@ mod tests {
     }
 
     const TABLE_MD: &str = "| 季度 | 交付量 |\n| --- | --- |\n| Q1 | 12 |";
+    const QUOTE_MD: &str = "> 我们塑造工具，此后工具塑造我们。\n> —— 马歇尔·麦克卢汉";
+
+    #[test]
+    fn quotes_reach_their_pages_and_force_quote_focus() {
+        // Short text keeps the first quotation on the content page; the second gets
+        // its own page right after (same shape as charts and tables).
+        let raw = format!("# 文档\n\n## 观点\n\n{QUOTE_MD}\n\n{QUOTE_MD}\n");
+        let doc = crate::input::parse_markdown(&raw).unwrap();
+        let pages = derive_page_plans(&doc, HeadingLevel::H2);
+        assert_eq!(pages.len(), 2);
+        assert!(pages[0].quote.is_some());
+        assert!(pages[1].quote.is_some());
+        assert_eq!(pages[0].visual_need.as_deref(), Some("quote"));
+        for aspect in [
+            AspectRatio::Ratio16x9,
+            AspectRatio::Ratio32x9,
+            AspectRatio::Ratio48x9,
+        ] {
+            for page in &pages {
+                assert_eq!(forced_kind(page), Some(SlideKind::QuoteFocus));
+                assert_eq!(fallback_kind(page, aspect), SlideKind::QuoteFocus);
+                assert_eq!(
+                    pick_different_kind(page, &SlideKind::QuoteFocus, aspect),
+                    SlideKind::QuoteFocus
+                );
+                let fallback = crate::generator::normalize::make_fallback_slide(page, None, aspect);
+                assert_eq!(fallback.kind, SlideKind::QuoteFocus);
+                assert!(fallback.quote.is_some());
+            }
+        }
+    }
 
     #[test]
     fn tables_reach_their_pages_and_force_table_focus() {

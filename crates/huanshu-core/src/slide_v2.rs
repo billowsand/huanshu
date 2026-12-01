@@ -118,6 +118,11 @@ fn build_preset_element(
             spec.slot,
             json!({ "table": slide.get(spec.source).cloned().unwrap_or(Value::Null) }),
         ),
+        "quote" => element(
+            "quote",
+            spec.slot,
+            json!({ "quote": slide.get(spec.source).cloned().unwrap_or(Value::Null) }),
+        ),
         "example" => element(
             "example",
             spec.slot,
@@ -328,10 +333,10 @@ pub fn problems(slide: &Value) -> Vec<String> {
 
 const ELEMENT_TYPES: &[&str] = &[
     "stats", "chart", "media", "cards", "list", "timeline", "steps", "phases", "compare", "swot",
-    "layers", "panels", "example", "table",
+    "layers", "panels", "example", "table", "quote",
 ];
 
-/// The 20 legacy compositions. A v2 page with one of these ids renders through
+/// The 22 legacy compositions. A v2 page with one of these ids renders through
 /// the matching legacy layout (one adapter reconstructs its flat fields), so
 /// old decks keep their exact geometry while new pages can use the generic
 /// `full` / `split` / `stack` / `grid` frames.
@@ -454,6 +459,10 @@ pub fn default_element(kind: &str, slot: &str) -> Value {
             "rows": [["A", "1"], ["B", "2"]],
             "align": ["left", "right"]
         }}),
+        "quote" => json!({"type": "quote", "slot": slot, "quote": {
+            "text": "引文正文",
+            "attribution": "作者 / 出处"
+        }}),
         "cards" => json!({"type": "cards", "slot": slot, "variant": "grid", "cards": [
             {"title": "卡片标题", "body": "一句话说明", "tone": "blue"}
         ]}),
@@ -508,6 +517,7 @@ fn element_problems(kind: &str, element: &Value, path: &str, errors: &mut Vec<St
         "media" => ("media_items", "图片"),
         "chart" => ("chart", "图表"),
         "table" => ("table", "表格"),
+        "quote" => ("quote", "引文"),
         "compare" => ("left", "左侧"),
         "swot" => ("quadrants", "象限"),
         "example" => ("ranking", "排名"),
@@ -543,6 +553,15 @@ fn element_problems(kind: &str, element: &Value, path: &str, errors: &mut Vec<St
                     "{path}.table.rows[{index}] 的单元格数与 columns 不一致"
                 ));
             }
+        }
+    } else if kind == "quote" {
+        let Some(quote) = element.get("quote").filter(|value| value.is_object()) else {
+            errors.push(format!("{path}.quote 不能为空"));
+            return;
+        };
+        let text = quote.get("text").and_then(Value::as_str).unwrap_or("");
+        if text.trim().is_empty() {
+            errors.push(format!("{path}.quote.text 不能为空"));
         }
     } else if kind == "compare" {
         if !object("left") || !object("right") {
@@ -638,6 +657,13 @@ fn preset_fields(layout: &str, elements: &[Value]) -> Value {
             "points": arr_of(find_type(elements, "list"), "items"),
             "table": find_type(elements, "table")
                 .and_then(|e| e.get("table"))
+                .cloned()
+                .unwrap_or(Value::Null),
+        }),
+        "quote_focus" => json!({
+            "points": arr_of(find_type(elements, "list"), "items"),
+            "quote": find_type(elements, "quote")
+                .and_then(|e| e.get("quote"))
                 .cloned()
                 .unwrap_or(Value::Null),
         }),
@@ -747,6 +773,12 @@ fn legacy_full(elements: &[Value]) -> (&'static str, Value) {
             "table": table.get("table").cloned().unwrap_or(Value::Null),
         }));
     }
+    if let Some(quote) = find_type(elements, "quote") {
+        return ("quote_focus", json!({
+            "points": arr_of(find_type(elements, "list"), "items"),
+            "quote": quote.get("quote").cloned().unwrap_or(Value::Null),
+        }));
+    }
     if let Some(media) = find_type(elements, "media") {
         return ("media", json!({
             "media_layout": "gallery",
@@ -768,6 +800,12 @@ fn legacy_split(elements: &[Value]) -> (&'static str, Value) {
         return ("table_focus", json!({
             "points": arr_of(find_type(elements, "list"), "items"),
             "table": table.get("table").cloned().unwrap_or(Value::Null),
+        }));
+    }
+    if let Some(quote) = find_type(elements, "quote") {
+        return ("quote_focus", json!({
+            "points": arr_of(find_type(elements, "list"), "items"),
+            "quote": quote.get("quote").cloned().unwrap_or(Value::Null),
         }));
     }
     if let Some(example) = find_type(elements, "example") {
@@ -981,7 +1019,7 @@ mod tests {
         ];
         const ELEMENTS: &[&str] = &[
             "stats", "chart", "media", "cards", "list", "timeline", "steps", "phases", "compare",
-            "swot", "layers", "panels", "example", "table",
+            "swot", "layers", "panels", "example", "table", "quote",
         ];
         for slide in fixture() {
             let v2 = migrate(&slide);

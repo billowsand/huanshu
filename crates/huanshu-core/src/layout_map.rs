@@ -1,6 +1,6 @@
 //! Layout ↔ element map (single source of truth for preset compositions).
 //!
-//! The 21 preset layouts are not free-form frames: each one reads a fixed set of
+//! The 22 preset layouts are not free-form frames: each one reads a fixed set of
 //! elements out of `elements[]` (see `typst/frames/preset.typ`). Before this
 //! table existed the relationship lived in two places — the `migrate` match in
 //! `slide_v2.rs` and the `preset_fields` inverse — and the contract in
@@ -162,6 +162,22 @@ const TABLE_FOCUS: &[PresetElement] = &[
         required: true,
     },
 ];
+const QUOTE_FOCUS: &[PresetElement] = &[
+    PresetElement {
+        slot: "side",
+        kind: "list",
+        variant: Some("bullets"),
+        source: "points",
+        required: false,
+    },
+    PresetElement {
+        slot: "main",
+        kind: "quote",
+        variant: None,
+        source: "quote",
+        required: true,
+    },
+];
 const FOCUS_EXAMPLE: &[PresetElement] = &[
     PresetElement {
         slot: "side",
@@ -246,6 +262,7 @@ pub const PRESET_LAYOUTS: &[&str] = &[
     "stat_board",
     "chart_focus",
     "table_focus",
+    "quote_focus",
     "focus_example",
     "split_layers",
     "spotlight",
@@ -273,6 +290,7 @@ pub fn preset_elements(layout: &str) -> &'static [PresetElement] {
         "stat_board" => STAT_BOARD,
         "chart_focus" => CHART_FOCUS,
         "table_focus" => TABLE_FOCUS,
+        "quote_focus" => QUOTE_FOCUS,
         "focus_example" => FOCUS_EXAMPLE,
         "split_layers" => SPLIT_LAYERS,
         "spotlight" => SPOTLIGHT,
@@ -295,7 +313,7 @@ mod tests {
 
     #[test]
     fn every_preset_layout_has_a_spec_and_the_ids_match() {
-        assert_eq!(PRESET_LAYOUTS.len(), 21);
+        assert_eq!(PRESET_LAYOUTS.len(), 22);
         for layout in PRESET_LAYOUTS {
             let specs = preset_elements(layout);
             if matches!(*layout, "cover" | "closing") {
@@ -318,7 +336,7 @@ mod tests {
         const SLOTS: &[&str] = &["main", "side"];
         const KINDS: &[&str] = &[
             "stats", "chart", "media", "cards", "list", "timeline", "steps", "phases", "compare",
-            "swot", "layers", "panels", "example", "table",
+            "swot", "layers", "panels", "example", "table", "quote",
         ];
         for layout in PRESET_LAYOUTS {
             for spec in preset_elements(layout) {

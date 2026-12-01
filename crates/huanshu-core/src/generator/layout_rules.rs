@@ -156,6 +156,16 @@ pub static LAYOUT_RULES: &[LayoutRule] = &[
         check: |page| page.table.is_some(),
     },
     LayoutRule {
+        kind: SlideKind::QuoteFocus,
+        // Never offered to the LLM: a page with a Markdown blockquote is forced to
+        // quote_focus, a page without one cannot use it. A quotation scales with the
+        // page, so no aspect is blocked.
+        use_when: "page centers on a verbatim quotation (quote + interpretation points)",
+        requirement: Some("an attached Markdown blockquote"),
+        blocked_aspects: &[],
+        check: |page| page.quote.is_some(),
+    },
+    LayoutRule {
         kind: SlideKind::Spotlight,
         use_when: "single-object focus with image",
         requirement: Some("a relevant image asset (preferred_assets non-empty)"),
@@ -346,6 +356,7 @@ mod tests {
             section_number: Some("01".to_string()),
             chart: None,
             table: None,
+            quote: None,
             images: Vec::new(),
         }
     }
@@ -375,6 +386,7 @@ mod tests {
             SlideKind::Swot,
             SlideKind::ChartFocus,
             SlideKind::TableFocus,
+            SlideKind::QuoteFocus,
             SlideKind::StatBoard,
         ];
         for kind in &kinds {

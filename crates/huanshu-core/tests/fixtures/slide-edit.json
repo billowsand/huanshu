@@ -2561,6 +2561,45 @@
         "title": "值 2",
         "unlisted": "drop me"
       }
+    },
+    {
+      "name": "quote_focus: fields + aspect_ratio",
+      "slide": {
+        "aspect_ratio": "ratio_32x9",
+        "footer": [
+          6
+        ],
+        "kind": "quote_focus",
+        "points": {
+          "n": 4
+        },
+        "quote": "值 5",
+        "section": "07",
+        "subtitle": [
+          3
+        ],
+        "takeaway": "一句话落点",
+        "title": "值 2",
+        "unlisted": "drop me"
+      },
+      "result": {
+        "aspect_ratio": "ratio_32x9",
+        "footer": [
+          6
+        ],
+        "kind": "quote_focus",
+        "points": {
+          "n": 4
+        },
+        "quote": "值 5",
+        "section": "07",
+        "subtitle": [
+          3
+        ],
+        "takeaway": "一句话落点",
+        "title": "值 2",
+        "unlisted": "drop me"
+      }
     }
   ],
   "get_at_path": [
@@ -7915,6 +7954,53 @@
         "subtitle": "数据来自文档中的 GFM 管道表，正文负责解读而非复述。",
         "title": "关键数据对比"
       }
+    },
+    {
+      "kind": "quote_focus",
+      "name": "no seed → quote_focus",
+      "seed": null,
+      "result": {
+        "footer": "示例引文，仅用于版式预览；真实引文请在文档中用 `> 引文` + `> —— 出处` 提供。",
+        "kind": "quote_focus",
+        "points": [
+          {
+            "body": "用一句话解释引文的主张，不要复述原句。",
+            "title": "这句话在说什么"
+          },
+          {
+            "body": "说明它与本节论点的关系。",
+            "title": "为什么重要"
+          }
+        ],
+        "quote": {
+          "attribution": "马歇尔·麦克卢汉",
+          "text": "我们塑造工具，此后工具塑造我们。"
+        },
+        "section": "15",
+        "subtitle": "让一句原话承担本页的论证，解读只补充它在文中的位置。",
+        "title": "观点"
+      }
+    },
+    {
+      "kind": "cover",
+      "name": "quote_focus (shared fields) → cover",
+      "seed": {
+        "footer": "示例引文，仅用于版式预览；真实引文请在文档中用 `> 引文` + `> —— 出处` 提供。",
+        "kind": "quote_focus",
+        "section": "15",
+        "subtitle": "让一句原话承担本页的论证，解读只补充它在文中的位置。",
+        "title": "观点"
+      },
+      "result": {
+        "badges": [
+          "2026 Q2",
+          "内部汇报",
+          "30 分钟"
+        ],
+        "kind": "cover",
+        "subtitle": "让一句原话承担本页的论证，解读只补充它在文中的位置。",
+        "title": "观点"
+      }
     }
   ],
   "kinds": [
@@ -7938,7 +8024,8 @@
     "issue_stack",
     "swot",
     "chart_focus",
-    "table_focus"
+    "table_focus",
+    "quote_focus"
   ],
   "list_ops": [
     {

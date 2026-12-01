@@ -154,7 +154,10 @@ pub fn json_schema(schema: &EditorSchema, kind: &str) -> Option<Value> {
     if kind == "table_focus" {
         insert(&mut root, "table", table_schema());
     }
-    for key in ["aspect_ratio", "compare_data", "swot_data", "chart", "table"] {
+    if kind == "quote_focus" {
+        insert(&mut root, "quote", quote_schema());
+    }
+    for key in ["aspect_ratio", "compare_data", "swot_data", "chart", "table", "quote"] {
         if let Some(rule) = root["properties"].get_mut(key) {
             nullable(rule);
         }
@@ -195,8 +198,16 @@ fn table_schema() -> Value {
     table
 }
 
-fn chart_schema() -> Value {
-    let mut chart = object();
+fn quote_schema() -> Value {
+    let mut quote = object();
+    insert(&mut quote, "text", json!({"type":"string"}));
+    insert(&mut quote, "attribution", json!({"type":"string"}));
+    nullable(&mut quote["properties"]["attribution"]);
+    required(&mut quote, &["text"]);
+    quote
+}
+
+fn chart_schema() -> Value {    let mut chart = object();
     for key in ["title", "source_note"] {
         insert(&mut chart, key, json!({"type":"string"}));
     }

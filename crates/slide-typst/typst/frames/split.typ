@@ -1,5 +1,5 @@
 // Frame: split — a main area beside a side column. The split is content-driven:
-// a chart, table or image side takes 7/12, a list/stats side 5/12, otherwise half.
+// a chart, table, quote or image side takes 7/12, a list/stats side 5/12, otherwise half.
 
 #import "../lib/components.typ": *
 #import "../lib/elements.typ" as element
@@ -9,7 +9,7 @@
   elements.filter(e => e.at("slot", default: "main") == slot)
 }
 
-#let is-media(el) = el.at("type", default: "") in ("chart", "table", "media")
+#let is-media(el) = el.at("type", default: "") in ("chart", "table", "quote", "media")
 
 #let render-slot(ctx, elements, width, height) = {
   if elements.len() == 0 { return none }

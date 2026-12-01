@@ -471,5 +471,16 @@ pub fn semantic_errors(schema: &EditorSchema, value: &Value) -> Vec<String> {
     {
         errors.push("table_focus 页缺少 table（表格数据）".to_string());
     }
+    if value.get("kind").and_then(Value::as_str) == Some("quote_focus")
+        && value.get("quote").is_none_or(|quote| {
+            quote.is_null()
+                || quote
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .is_none_or(|text| text.trim().is_empty())
+        })
+    {
+        errors.push("quote_focus 页缺少 quote（引文正文）".to_string());
+    }
     errors
 }

@@ -1070,6 +1070,42 @@
       "icon": "i-carbon:table",
       "kind": "table_focus",
       "label": "表格页"
+    },
+    {
+      "defaults": {
+        "footer": "示例引文，仅用于版式预览；真实引文请在文档中用 `> 引文` + `> —— 出处` 提供。",
+        "points": [
+          {
+            "body": "用一句话解释引文的主张，不要复述原句。",
+            "title": "这句话在说什么"
+          },
+          {
+            "body": "说明它与本节论点的关系。",
+            "title": "为什么重要"
+          }
+        ],
+        "quote": {
+          "attribution": "马歇尔·麦克卢汉",
+          "text": "我们塑造工具，此后工具塑造我们。"
+        },
+        "section": "15",
+        "subtitle": "让一句原话承担本页的论证，解读只补充它在文中的位置。",
+        "title": "观点"
+      },
+      "desc": "大字引文 + 解读要点（引文来自 Markdown 引用块）",
+      "fields": [
+        "kind",
+        "section",
+        "title",
+        "subtitle",
+        "points",
+        "quote",
+        "footer",
+        "takeaway"
+      ],
+      "icon": "i-carbon:quotes",
+      "kind": "quote_focus",
+      "label": "引文页"
     }
   ],
   "list_sections": {
@@ -1602,6 +1638,36 @@
           "steps": [],
           "title": "",
           "tone": "blue"
+        }
+      }
+    ],
+    "quote_focus": [
+      {
+        "emptyText": "还没有解读要点",
+        "fields": [
+          {
+            "key": "title",
+            "label": "标题",
+            "placeholder": "为什么重要",
+            "type": "text"
+          },
+          {
+            "key": "body",
+            "label": "说明",
+            "placeholder": "一句解读",
+            "rows": 2,
+            "type": "textarea"
+          }
+        ],
+        "iconQueryKeys": [
+          "title",
+          "body"
+        ],
+        "key": "points",
+        "label": "解读要点",
+        "new_item": {
+          "body": "",
+          "title": ""
         }
       }
     ],
@@ -2217,6 +2283,27 @@
             }
           }
         ]
+      }
+    ],
+    "quote_focus": [
+      {
+        "fields": [
+          {
+            "key": "text",
+            "label": "引文正文",
+            "placeholder": "我们塑造工具，此后工具塑造我们。",
+            "rows": 3,
+            "type": "textarea"
+          },
+          {
+            "key": "attribution",
+            "label": "作者 / 出处",
+            "placeholder": "马歇尔·麦克卢汉",
+            "type": "text"
+          }
+        ],
+        "key": "quote",
+        "label": "引文设置"
       }
     ],
     "swot": [

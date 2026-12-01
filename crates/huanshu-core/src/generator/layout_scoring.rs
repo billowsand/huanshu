@@ -74,6 +74,7 @@ static PRIORS: &[(SlideKind, f32)] = &[
     (SlideKind::Spotlight, 0.1),
     (SlideKind::ChartFocus, 0.9),
     (SlideKind::TableFocus, 0.9),
+    (SlideKind::QuoteFocus, 0.9),
 ];
 
 const GOAL_WORDS: &[&str] = &["目标", "思路", "转变", "方向", "愿景"];
@@ -119,6 +120,12 @@ static SCORE_RULES: &[ScoreRule] = &[
         weight: 4.0,
         signal: "visual_need=table",
         matches: |s| s.visual_need == "table",
+    },
+    ScoreRule {
+        kind: SlideKind::QuoteFocus,
+        weight: 4.0,
+        signal: "visual_need=quote",
+        matches: |s| s.visual_need == "quote",
     },
     ScoreRule {
         kind: SlideKind::StepFlow,
@@ -462,6 +469,7 @@ mod tests {
             section_number: Some("01".to_string()),
             chart: None,
             table: None,
+            quote: None,
             images: Vec::new(),
         }
     }
@@ -478,7 +486,7 @@ mod tests {
                 "{kind:?} listed twice"
             );
         }
-        assert_eq!(PRIORS.len(), 16);
+        assert_eq!(PRIORS.len(), 17);
         for rule in SCORE_RULES {
             assert!(
                 PRIORS.iter().any(|(kind, _)| kind == &rule.kind),

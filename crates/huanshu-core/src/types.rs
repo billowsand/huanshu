@@ -225,6 +225,7 @@ pub enum SlideKind {
     Swot,
     ChartFocus,
     TableFocus,
+    QuoteFocus,
     StatBoard,
 }
 
@@ -252,6 +253,7 @@ impl SlideKind {
         SlideKind::Swot,
         SlideKind::ChartFocus,
         SlideKind::TableFocus,
+        SlideKind::QuoteFocus,
         SlideKind::StatBoard,
     ];
 
@@ -279,6 +281,7 @@ impl SlideKind {
             SlideKind::Swot => "swot",
             SlideKind::ChartFocus => "chart_focus",
             SlideKind::TableFocus => "table_focus",
+            SlideKind::QuoteFocus => "quote_focus",
             SlideKind::StatBoard => "stat_board",
         }
     }
@@ -391,6 +394,29 @@ impl TableSpec {
     }
 }
 
+
+/// 文稿里的一则引文（Markdown 引用块）。`text` 是引文正文，`attribution` 是作者/出处。
+/// 只有带出处行（`—— 作者`）或正文整体被引号包住的引用块才算引文，其余引用块仍按普通
+/// 段落处理（见 `input.rs`）。
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+pub struct QuoteSpec {
+    #[serde(default, deserialize_with = "de_string")]
+    pub text: String,
+    #[serde(default)]
+    pub attribution: Option<String>,
+}
+
+impl QuoteSpec {
+    /// Structural problems that make the quotation unrenderable. Reported at parse time
+    /// (`input.rs`) and re-checked in `validate.rs` for edited decks.
+    pub fn problems(&self) -> Vec<String> {
+        let mut problems = Vec::new();
+        if self.text.trim().is_empty() {
+            problems.push("quote needs text".to_string());
+        }
+        problems
+    }
+}
 
 impl ChartSpec {
     /// Structural problems that make the chart unrenderable, in English. The data comes from the
@@ -549,6 +575,9 @@ pub struct SlideBlueprint {
     /// table_focus 布局的表格数据；来自 markdown GFM 管道表，由代码挂载
     #[serde(default)]
     pub table: Option<TableSpec>,
+    /// quote_focus 布局的引文；来自 markdown 引用块，由代码挂载
+    #[serde(default)]
+    pub quote: Option<QuoteSpec>,
 }
 
 }
@@ -849,6 +878,10 @@ pub struct PagePlan {
     /// 有表格的页强制 table_focus 布局。
     #[serde(default)]
     pub table: Option<TableSpec>,
+    /// 本页关联的引文（来自 markdown 引用块，按出现位置归属到小节）。
+    /// 有引文的页强制 quote_focus 布局。
+    #[serde(default)]
+    pub quote: Option<QuoteSpec>,
     /// 本页引用的配图（来自 markdown `![说明](media:12)` / `figure/x.png`，按出现位置归属到
     /// 小节）。有图的页强制 `media` 版式——否则版式可能换掉、图片静默丢失。
     /// 尺寸在生成服务里按素材库补齐，供 `media_placement::choose_layout` 决定构图。

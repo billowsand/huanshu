@@ -78,6 +78,7 @@ mod image_tests {
             section_number: Some("01".to_string()),
             chart: None,
             table: None,
+            quote: None,
             images: Vec::new(),
         }
     }
@@ -219,6 +220,11 @@ pub fn make_fallback_slide(
         } else {
             None
         },
+        quote: if kind == SlideKind::QuoteFocus {
+            page.quote.clone()
+        } else {
+            None
+        },
         placeholder: None,
         side_width: None,
         badges: Vec::new(),
@@ -238,7 +244,7 @@ pub fn make_fallback_slide(
             _ => Vec::new(),
         },
         points: match kind {
-            SlideKind::ChartFocus | SlideKind::TableFocus => list_items
+            SlideKind::ChartFocus | SlideKind::TableFocus | SlideKind::QuoteFocus => list_items
                 .into_iter()
                 .map(|mut point| {
                     point.step = None;
@@ -582,6 +588,16 @@ pub fn ensure_table_from_page_plan(slide: &mut SlideBlueprint, page: &PagePlan) 
     if let Some(table) = page.table.clone() {
         slide.kind = SlideKind::TableFocus;
         slide.table = Some(table);
+    }
+}
+
+/// quote_focus 页的引文来自 markdown 引用块（page plan 附带），模型只负责解读。
+/// 与表格相同：无论模型漏掉、改写还是编造了 quote，都用 page plan 的原值覆盖；
+/// 若模型在 repair 里换了模板，这里把 kind 拉回 `quote_focus`——只有它渲染引文。
+pub fn ensure_quote_from_page_plan(slide: &mut SlideBlueprint, page: &PagePlan) {
+    if let Some(quote) = page.quote.clone() {
+        slide.kind = SlideKind::QuoteFocus;
+        slide.quote = Some(quote);
     }
 }
 
@@ -1425,6 +1441,7 @@ pub async fn repair_one_slide(
         .await?;
         ensure_chart_from_page_plan(&mut slide, page_plan);
         ensure_table_from_page_plan(&mut slide, page_plan);
+        ensure_quote_from_page_plan(&mut slide, page_plan);
         ensure_media_from_page_plan(&mut slide, page_plan);
     }
 
@@ -1569,6 +1586,7 @@ mod media_plan_tests {
             section_number: Some("01".to_string()),
             chart: None,
             table: None,
+            quote: None,
             images,
         }
     }
@@ -1697,5 +1715,57 @@ mod table_plan_tests {
         ensure_table_from_page_plan(&mut slide, &page);
         assert_eq!(slide.kind, SlideKind::FeatureGrid);
         assert!(slide.table.is_none());
+    }
+}
+
+#[cfg(test)]
+mod quote_plan_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn page() -> PagePlan {
+        serde_json::from_value(json!({
+            "page_id": "4",
+            "section_title": "观点",
+            "page_title": "观点",
+            "objective": "引用一段话",
+            "key_points": [],
+            "quote": {
+                "text": "我们塑造工具，此后工具塑造我们。",
+                "attribution": "马歇尔·麦克卢汉"
+            }
+        }))
+        .expect("page plan")
+    }
+
+    #[test]
+    fn the_documents_quote_overwrites_model_output_and_keeps_the_kind() {
+        let mut slide: SlideBlueprint = serde_json::from_value(json!({
+            "kind": "feature_grid",
+            "title": "观点",
+            "cards": [{"title": "卡片", "body": "说明"}],
+            "quote": {"text": "模型编的引文", "attribution": "某人"}
+        }))
+        .expect("slide");
+        ensure_quote_from_page_plan(&mut slide, &page());
+        assert_eq!(slide.kind, SlideKind::QuoteFocus);
+        let quote = slide.quote.expect("the document quote is attached");
+        assert_eq!(quote.text, "我们塑造工具，此后工具塑造我们。");
+        assert_eq!(quote.attribution.as_deref(), Some("马歇尔·麦克卢汉"));
+    }
+
+    #[test]
+    fn pages_without_a_quote_are_untouched() {
+        let mut slide: SlideBlueprint = serde_json::from_value(json!({
+            "kind": "feature_grid",
+            "title": "观点",
+            "cards": [{"title": "卡片", "body": "说明"}]
+        }))
+        .expect("slide");
+        let mut page = page();
+        page.quote = None;
+        ensure_quote_from_page_plan(&mut slide, &page);
+        assert_eq!(slide.kind, SlideKind::FeatureGrid);
+        assert!(slide.quote.is_none());
     }
 }
