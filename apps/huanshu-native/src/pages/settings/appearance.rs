@@ -275,7 +275,7 @@ pub fn set_font(fonts: &mut FontSettings, role: FontRole, value: &str, unified: 
 }
 
 /// 触发按钮上显示的字体名（原版 `currentLabel`）。
-fn trigger_label(fonts: &[SystemFont], value: &str, loaded: bool) -> String {
+pub(crate) fn trigger_label(fonts: &[SystemFont], value: &str, loaded: bool) -> String {
     match find_system_font(fonts, value) {
         Some(font) => font.label.clone(),
         None if !loaded => value.to_string(),
@@ -791,8 +791,21 @@ impl SettingsPage {
     }
 }
 
+/// 系统字体选择弹层的宿主：编辑器设置页与播放器的字体设置都用它。
+pub trait FontPickerHost: Sized + 'static {
+    fn font_picker_selected(
+        &mut self,
+        role: FontRole,
+        name: &str,
+        apply_all: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    );
+    fn font_picker_fonts_loaded(&mut self, fonts: Vec<SystemFont>, cx: &mut Context<Self>);
+}
+
 /// 系统字体选择弹层（原版 `SystemFontPicker.vue` 的 `font-dialog`）。
-pub struct FontPicker {
+pub struct FontPicker<H: FontPickerHost> {
     role: FontRole,
     /// 打开时该角色的当前值（`modelValue`）。
     current: String,
@@ -806,18 +819,18 @@ pub struct FontPicker {
     active: usize,
     /// 「所有用途使用此字体」（原版 `applyAll`）。
     apply_all: bool,
-    page: gpui_kit::WeakEntity<SettingsPage>,
+    page: gpui_kit::WeakEntity<H>,
     _subscription: Subscription,
 }
 
-impl FontPicker {
-    fn new(
+impl<H: FontPickerHost> FontPicker<H> {
+    pub fn new(
         role: FontRole,
         current: String,
         fonts: Vec<SystemFont>,
         loaded: bool,
         error: Option<String>,
-        page: gpui_kit::WeakEntity<SettingsPage>,
+        page: gpui_kit::WeakEntity<H>,
         search: Entity<InputState>,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -889,9 +902,7 @@ impl FontPicker {
                         if let Some(page) = page.upgrade() {
                             let fonts = this.fonts.clone();
                             let _ = page.update(cx, |page, cx| {
-                                page.fonts_list = Some(fonts);
-                                page.fonts_error = None;
-                                cx.notify();
+                                page.font_picker_fonts_loaded(fonts, cx)
                             });
                         }
                     }
@@ -925,14 +936,14 @@ impl FontPicker {
         let apply_all = self.apply_all;
         if let Some(page) = self.page.upgrade() {
             let _ = page.update(cx, |page, cx| {
-                page.apply_font(role, &font.name, apply_all, window, cx)
+                page.font_picker_selected(role, &font.name, apply_all, window, cx)
             });
         }
         window.close_dialog(cx);
     }
 }
 
-impl Render for FontPicker {
+impl<H: FontPickerHost> Render for FontPicker<H> {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let c = cx.studio().colors;
         let query = self.search.read(cx).value().to_string();
@@ -1253,7 +1264,13 @@ impl Render for FontPicker {
                                 let apply_all = this.apply_all;
                                 if let Some(page) = this.page.upgrade() {
                                     let _ = page.update(cx, |page, cx| {
-                                        page.apply_font(role, &font.name, apply_all, window, cx)
+                                        page.font_picker_selected(
+                                            role,
+                                            &font.name,
+                                            apply_all,
+                                            window,
+                                            cx,
+                                        )
                                     });
                                 }
                                 window.close_dialog(cx);
@@ -1275,6 +1292,25 @@ impl Render for FontPicker {
             .child(header)
             .child(div().flex().flex_row().child(catalog).child(preview))
             .child(footer)
+    }
+}
+
+impl FontPickerHost for SettingsPage {
+    fn font_picker_selected(
+        &mut self,
+        role: FontRole,
+        name: &str,
+        apply_all: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.apply_font(role, name, apply_all, window, cx);
+    }
+
+    fn font_picker_fonts_loaded(&mut self, fonts: Vec<SystemFont>, cx: &mut Context<Self>) {
+        self.fonts_list = Some(fonts);
+        self.fonts_error = None;
+        cx.notify();
     }
 }
 

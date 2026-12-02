@@ -1,0 +1,65 @@
+# Arch / Omarchy 的独立播放器包（产出 pkg.tar.zst）。
+#
+# 用法（在仓库根目录）：
+#   scripts/package-native-linux.sh --player
+#
+# 包里的东西：
+#   /usr/bin/huanshu-player                              播放器本体
+#   /usr/share/applications/huanshu-player.desktop       启动器条目（app id 与窗口一致）
+#   /usr/share/icons/hicolor/*/apps/huanshu-player.png   图标
+#   /usr/share/licenses/huanshu-player/LICENSE           许可证
+#
+# 与编辑器的 `huanshu-native` 包并存，互不覆盖。
+# 版本号只有一个来源：apps/huanshu-native/Cargo.toml 的 version。
+pkgname=huanshu-player
+pkgver=0.7.0
+pkgrel=1
+pkgdesc='幻述播放器：只读播放 PDF 与 .keynn 幻灯片（原生 GPUI 版）'
+arch=('x86_64')
+url='https://github.com/billowsand/huanshu'
+license=('MIT')
+depends=(
+  'vulkan-icd-loader'    # GPUI（blade）用 Vulkan 画界面
+  'wayland'              # Wayland 会话
+  'libxkbcommon'         # 键盘布局
+  'fontconfig'           # 字体枚举与渲染
+  'xdg-desktop-portal'   # rfd 的文件选择面板
+  'noto-fonts-cjk'       # 默认中文字体（Noto Sans CJK SC）
+)
+optdepends=(
+  'texlive-fonts-extra: STIX Two Math 等数学字体'
+  'ttf-jetbrains-mono: 代码字体（JetBrains Mono）'
+)
+# 与编辑器同一个原因：makepkg 默认给 CFLAGS 加 -flto=auto，sqlite3 / zstd 的
+# cc 静态库交给 rust-lld 会丢符号（undefined symbol: sqlite3_* / ZSTD_*）。
+options=('!lto')
+source=()
+sha256sums=()
+
+# 没有 source() 时 $srcdir 就是本目录；仓库根在它上面三级。
+_repo_root() {
+  cd "$startdir/../../.." && pwd
+}
+
+build() {
+  cd "$(_repo_root)"
+  cargo build --release -p huanshu-native --bin huanshu-player
+}
+
+package() {
+  cd "$(_repo_root)"
+  install -Dm755 target/release/huanshu-player "$pkgdir/usr/bin/huanshu-player"
+  install -Dm644 packaging/arch/huanshu-player.desktop \
+    "$pkgdir/usr/share/applications/huanshu-player.desktop"
+  install -Dm644 assets/app-icon/icon.png \
+    "$pkgdir/usr/share/icons/hicolor/512x512/apps/huanshu-player.png"
+  install -Dm644 assets/app-icon/128x128@2x.png \
+    "$pkgdir/usr/share/icons/hicolor/256x256/apps/huanshu-player.png"
+  install -Dm644 assets/app-icon/128x128.png \
+    "$pkgdir/usr/share/icons/hicolor/128x128/apps/huanshu-player.png"
+  install -Dm644 assets/app-icon/64x64.png \
+    "$pkgdir/usr/share/icons/hicolor/64x64/apps/huanshu-player.png"
+  install -Dm644 assets/app-icon/32x32.png \
+    "$pkgdir/usr/share/icons/hicolor/32x32/apps/huanshu-player.png"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

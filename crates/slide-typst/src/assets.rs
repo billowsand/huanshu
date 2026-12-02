@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use base64::Engine;
 use serde::Serialize;
@@ -19,7 +20,8 @@ use serde::Serialize;
 #[derive(Clone)]
 pub enum AssetData {
     Path(PathBuf),
-    Bytes(Vec<u8>),
+    /// Arc-backed: cloning `Assets` (the player does it per page) must not copy images.
+    Bytes(Arc<[u8]>),
 }
 
 impl fmt::Debug for AssetData {
@@ -47,9 +49,9 @@ impl Assets {
             .insert(reference.into(), AssetData::Path(path.into()));
     }
 
-    pub fn insert_bytes(&mut self, reference: impl Into<String>, bytes: Vec<u8>) {
+    pub fn insert_bytes(&mut self, reference: impl Into<String>, bytes: impl Into<Arc<[u8]>>) {
         self.entries
-            .insert(reference.into(), AssetData::Bytes(bytes));
+            .insert(reference.into(), AssetData::Bytes(bytes.into()));
     }
 
     /// Reads a JSON manifest `{ "<reference>": "<path relative to the manifest>" }`.
@@ -70,7 +72,7 @@ impl Assets {
             return decode_data_uri(data);
         }
         match self.entries.get(reference) {
-            Some(AssetData::Bytes(bytes)) => Ok(bytes.clone()),
+            Some(AssetData::Bytes(bytes)) => Ok(bytes.to_vec()),
             Some(AssetData::Path(path)) => {
                 std::fs::read(path).map_err(|err| format!("读取 {} 失败：{err}", path.display()))
             }

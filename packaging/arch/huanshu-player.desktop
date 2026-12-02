@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=幻述播放器
+Name[en]=Huanshu Player
+Name[zh_CN]=幻述播放器
+Comment=播放 PDF 与幻术工程包（.keynn）
+Comment[en]=Play PDF and Huanshu .keynn slide decks
+Exec=huanshu-player %F
+Icon=huanshu-player
+Terminal=false
+Categories=Office;Presentation;Viewer;
+Keywords=slides;presentation;pdf;keynn;
+MimeType=application/pdf;application/x-keynn;
+StartupNotify=true
+# 与窗口的 app id（apps/huanshu-native/src/player/mod.rs 里设的 "huanshu-player"）一致。
+StartupWMClass=huanshu-player

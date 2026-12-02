@@ -11,7 +11,7 @@
 #
 # 版本号只有一个来源：apps/huanshu-native/Cargo.toml 的 version。
 pkgname=huanshu-native
-pkgver=0.6.1
+pkgver=0.7.0
 pkgrel=1
 pkgdesc='幻述：把一份 Markdown 变成可以直接讲的演示文稿（原生 GPUI 版）'
 arch=('x86_64')

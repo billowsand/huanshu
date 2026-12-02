@@ -2,7 +2,7 @@
 //!
 //! 为什么不是「每次渲染丢给 `tasks::run_bg`」：PDF 引擎（hayro）的文档与解析缓存只有一个
 //! 线程能碰，而且它们不是 `Send`。所以文档在专用线程里创建、也只在这个线程里使用，
-//! 界面线程只发「第几页、多大、怎么裁」和收 RGBA。
+//! 界面线程只发「第几页、多大」和收 RGBA。
 //!
 //! 每页的画面尺寸可能各不相同（PDF 允许 4:3、16:9、竖版混排），所以请求里带的是目标像素网格，
 //! 不是缩放系数 —— 拉伸播放就是在这里做的：`x_scale` 与 `y_scale` 各自算，
@@ -19,8 +19,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender};
+use huanshu_core::types::FontSettings;
 
-/// 一页的原始尺寸（PDF 用 pt；`.keynn` 用 16:9 画布的 CSS px）。
+/// 一页的原始尺寸（PDF 用 pt；`.keynn` 用项目比例的 1920 宽画布 CSS px）。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PageInfo {
     pub width: f32,
@@ -64,20 +65,11 @@ pub struct DocumentInfo {
 
 /// 要光栅化的一页。
 ///
-/// `width` × `height` 是**出图尺寸**；`crop` 非空时再按它从图里切一块出来
-/// （「裁切铺满」就是这么做的：先按铺满的比例出图，再切掉溢出的边）。
+/// `width` × `height` 是**出图尺寸**；PDF 按这个像素网格各向异性光栅化，
+/// `.keynn` 按宽度等比出图后再由舞台贴满。
 #[derive(Clone, Copy, Debug)]
 pub struct RasterRequest {
     pub page: usize,
-    pub width: u32,
-    pub height: u32,
-    pub crop: Option<Crop>,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub struct Crop {
-    pub x: u32,
-    pub y: u32,
     pub width: u32,
     pub height: u32,
 }
@@ -119,6 +111,8 @@ enum Job {
     },
     /// `.keynn` 换主题：下一次渲染就用新的。
     Theme(String),
+    /// `.keynn` 换字体：下一次渲染就用新的。
+    Fonts(FontSettings),
 }
 
 /// 一个已打开的文档 + 它的渲染线程。
@@ -135,7 +129,11 @@ impl Source {
     /// 打开文件并等后台线程报出页数（PDF 解析是惰性的，通常几毫秒）。
     ///
     /// `password` 只对加密的 `.keynn` 有意义。
-    pub fn open(path: &Path, password: Option<String>) -> Result<Self, String> {
+    pub fn open(
+        path: &Path,
+        password: Option<String>,
+        fonts: FontSettings,
+    ) -> Result<Self, String> {
         if !path.exists() {
             return Err(format!("文件不存在：{}", path.display()));
         }
@@ -148,7 +146,17 @@ impl Source {
         std::thread::Builder::new()
             .name("huanshu-player-raster".to_string())
             .stack_size(16 * 1024 * 1024)
-            .spawn(move || worker(owned, password, meta_tx, job_rx, reply_tx, worker_generation))
+            .spawn(move || {
+                worker(
+                    owned,
+                    password,
+                    fonts,
+                    meta_tx,
+                    job_rx,
+                    reply_tx,
+                    worker_generation,
+                )
+            })
             .map_err(|error| format!("启动渲染线程失败：{error}"))?;
         let info = match meta_rx.recv_timeout(Duration::from_secs(30)) {
             Ok(Ok(info)) => info,
@@ -195,18 +203,24 @@ impl Source {
     pub fn set_theme(&self, theme: &str) {
         let _ = self.jobs.send(Job::Theme(theme.to_string()));
     }
+
+    /// 换字体（只有 `.keynn` 需要）。
+    pub fn set_fonts(&self, fonts: &FontSettings) {
+        let _ = self.jobs.send(Job::Fonts(fonts.clone()));
+    }
 }
 
 /// 渲染线程：打开文档 → 报尺寸 → 一直处理渲染请求。
 fn worker(
     path: PathBuf,
     password: Option<String>,
+    fonts: FontSettings,
     meta: std_mpsc::Sender<Result<DocumentInfo, String>>,
     jobs: std_mpsc::Receiver<Job>,
     replies: UnboundedSender<Reply>,
     generation: Arc<AtomicU64>,
 ) {
-    let mut doc = match Document::open(&path, password.as_deref()) {
+    let mut doc = match Document::open(&path, password.as_deref(), &fonts) {
         Ok(doc) => {
             if meta.send(Ok(doc.info().clone())).is_err() {
                 return;
@@ -222,6 +236,7 @@ fn worker(
     for job in jobs {
         match job {
             Job::Theme(theme) => doc.set_theme(&theme),
+            Job::Fonts(fonts) => doc.set_fonts(&fonts),
             Job::Raster {
                 request,
                 id,
@@ -268,12 +283,17 @@ pub(crate) enum Document {
 }
 
 impl Document {
-    fn open(path: &Path, password: Option<&str>) -> Result<Self, String> {
+    fn open(
+        path: &Path,
+        password: Option<&str>,
+        fonts: &FontSettings,
+    ) -> Result<Self, String> {
         match extension(path).as_str() {
             "pdf" => Ok(Document::Pdf(PdfDocument::open(path)?)),
             "keynn" => Ok(Document::Deck(crate::player::keynn::DeckDocument::open(
                 path,
                 password.map(str::to_string),
+                fonts,
             )?)),
             other => Err(format!("不支持的文件类型：.{other}（能播 PDF 与 .keynn）")),
         }
@@ -296,6 +316,12 @@ impl Document {
     fn set_theme(&mut self, theme: &str) {
         if let Document::Deck(doc) = self {
             doc.set_theme(theme);
+        }
+    }
+
+    fn set_fonts(&mut self, fonts: &FontSettings) {
+        if let Document::Deck(doc) = self {
+            doc.set_fonts(fonts);
         }
     }
 }
@@ -357,21 +383,13 @@ impl PdfDocument {
             return Err("这一页没有有效尺寸".to_string());
         }
 
-        // 出图像素：裁切时只有裁切框那么大（「裁切铺满」因此不会先生成一张超大的整页图）。
-        let (out_w, out_h) = match request.crop {
-            Some(crop) => (crop.width, crop.height),
-            None => (request.width, request.height),
-        };
-        // 页面单位 → 像素：两个方向各自算，拉伸（各向异性）就发生在这里。
+        // 出图像素就是请求的像素网格；拉伸（各向异性）在这里完成。
+        let (out_w, out_h) = (request.width.max(1), request.height.max(1));
+        // 页面单位 → 像素：两个方向各自算。
         let sx = request.width as f64 / page_width as f64;
         let sy = request.height as f64 / page_height as f64;
-        let offset = match request.crop {
-            Some(crop) => (-(crop.x as f64), -(crop.y as f64)),
-            None => (0.0, 0.0),
-        };
         let initial = page.initial_transform(true);
-        let transform = hayro::kurbo::Affine::translate(offset)
-            * hayro::kurbo::Affine::scale_non_uniform(sx, sy)
+        let transform = hayro::kurbo::Affine::scale_non_uniform(sx, sy)
             * hayro::hayro_interpret::util::TransformExt::to_kurbo(&initial);
 
         let cache = hayro::RenderCache::new();
@@ -404,69 +422,9 @@ impl PdfDocument {
     }
 }
 
-/// 从 RGBA8 图里切一块（超出边界的部分裁掉）。
-pub(crate) fn crop_rgba(
-    pixels: &[u8],
-    width: u32,
-    height: u32,
-    crop: Crop,
-) -> Result<Vec<u8>, String> {
-    let x = crop.x.min(width);
-    let y = crop.y.min(height);
-    let crop_width = crop.width.min(width.saturating_sub(x));
-    let crop_height = crop.height.min(height.saturating_sub(y));
-    if crop_width == 0 || crop_height == 0 {
-        return Err("裁切区域为空".to_string());
-    }
-    let row_bytes = crop_width as usize * 4;
-    let mut out = Vec::with_capacity(row_bytes * crop_height as usize);
-    for row in 0..crop_height {
-        let start = ((y + row) as usize * width as usize + x as usize) * 4;
-        out.extend_from_slice(&pixels[start..start + row_bytes]);
-    }
-    Ok(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn crop_takes_the_centre_pixel() {
-        // 2x2 的 RGBA 图：16 字节，每像素 4 字节。
-        let pixels: Vec<u8> = (1..=16).collect();
-        let out = crop_rgba(
-            &pixels,
-            2,
-            2,
-            Crop {
-                x: 1,
-                y: 1,
-                width: 1,
-                height: 1,
-            },
-        )
-        .unwrap();
-        assert_eq!(out, vec![13, 14, 15, 16]);
-    }
-
-    #[test]
-    fn crop_clamps_to_the_image() {
-        let pixels: Vec<u8> = vec![0; 4 * 4 * 4];
-        let out = crop_rgba(
-            &pixels,
-            4,
-            4,
-            Crop {
-                x: 3,
-                y: 3,
-                width: 10,
-                height: 10,
-            },
-        )
-        .unwrap();
-        assert_eq!(out.len(), 4);
-    }
 
     #[test]
     fn aspect_is_height_over_width() {

@@ -335,11 +335,13 @@ Markdown 正文中可以用 ` ```chart ` 围栏块直接携带图表数据，归
 演示功能也能单独跑：一个只读的播放器，只做一件事——把 PDF 或 `.keynn` 放好。
 
 - **输入**：任意 PDF（幻术导出的、PowerPoint / Keynote / WPS 导出的都行）与幻术工程包 `.keynn`（含加密包）。
-- **四种铺法**：等比（黑边）/ 拉伸铺满 / 裁切铺满（不变形，LED 墙常用）/ 补边（用主题底纹）。
+- **三种铺法**：等比（黑边）/ 拉伸铺满 / 补边（用主题底纹）。
   PDF 的拉伸直接在光栅化里做（x/y 各自缩放），不是把位图拉大，字仍然清晰；
   `.keynn` 由 Typst 现渲染，与编辑器里的演示一致。
 - **主题只换播放器外壳**（舞台底纹、控制条、胶片条）：PDF 是成品画面，内容不跟着变；
   `.keynn` 是源数据，换主题会重新渲染幻灯片。
+- **字体设置**：播放器有自己的字体设置（首页或播放控制条打开，`--fonts` 可直达），
+  改完立即保存到 `player.json` 并重渲 `.keynn`；PDF 已是成品画面，不受影响。
 - 打开即全屏，`←` `→` / 空格 / PageUp/PageDown / Home/End 翻页，`S` 切铺法，`F` 全屏，
   `Esc` 先退全屏再回首页；翻页箭头只在鼠标贴到屏幕左/右边缘时出现，平时不压在幻灯片上；
   首页有最近打开，也可以把文件拖进窗口。
@@ -348,11 +350,15 @@ Markdown 正文中可以用 ` ```chart ` 围栏块直接携带图表数据，归
 ```powershell
 # 开发
 cargo run -p huanshu-native --bin huanshu-player -- 讲稿.pdf
-cargo run -p huanshu-native --bin huanshu-player -- 讲稿.keynn --theme light-notes --stretch cover
+cargo run -p huanshu-native --bin huanshu-player -- 讲稿.keynn --theme light-notes --stretch pad
 
 # 便携版 exe -> dist-package/huanshu-player_windows_x64.exe
 # 安装包   -> dist-package/HuanshuPlayer_<版本>_x64-setup.exe（独立产品身份，可与编辑器并存）
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-native.ps1 -Player
+
+# Linux / Arch：独立 pacman 包 -> dist-package/huanshu-player-<版本>-1-x86_64.pkg.tar.zst
+scripts/package-native-linux.sh --player
+sudo pacman -U dist-package/huanshu-player-<版本>-1-x86_64.pkg.tar.zst
 ```
 
 ## 加密导出 / 导入

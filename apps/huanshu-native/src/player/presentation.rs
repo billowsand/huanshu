@@ -1,12 +1,12 @@
-//! 播放器的主视图：舞台、翻页、控制条、全屏与四种铺法。
+//! 播放器的主视图：舞台、翻页、控制条、全屏与三种铺法。
 //!
 //! 与编辑器里的演示（`present.rs`）是同一套交互（←→/空格/Home/End/F/S/Esc、点舞台翻页、
 //! 触摸滑动、胶片条、主题圆点），差别在画面来源：这里不读牌组，只问 [`Source`] 要一页的像素。
 //!
 //! 三种铺法对应三种光栅化策略：
-//! - 等比 / 补边：按能放下的尺寸出图，1:1 显示；
-//! - 拉伸铺满：PDF 直接按舞台像素网格各向异性出图（字不糊），`.keynn` 按宽度出图后贴满；
-//! - 裁切铺满：按铺满的比例出图，再居中裁到舞台尺寸。
+//! - 等比：按能放下的尺寸出图，1:1 显示，四周留黑边；
+//! - 补边：与等比同样的几何，留边处透出主题底纹；
+//! - 拉伸铺满：PDF 直接按舞台像素网格各向异性出图（字不糊），`.keynn` 按宽度出图后贴满。
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use futures::StreamExt as _;
 use gpui_kit::prelude::*;
+use huanshu_core::types::FontSettings;
 use gpui_kit::{
     div, img, px, Animation, AnimationExt as _, AnyElement, App, Context, FocusHandle, KeyDownEvent,
     MouseButton, ObjectFit, RenderImage, ScrollDelta, ScrollWheelEvent, SharedString, TouchPhase,
@@ -24,7 +25,7 @@ use crate::icons::carbon;
 use crate::images::drop_all;
 use crate::player::settings::{Settings, StretchMode};
 use crate::player::source::{
-    Crop, DocumentInfo, PageInfo, RasterRequest, Reply, Source, SourceKind,
+    DocumentInfo, PageInfo, RasterRequest, Reply, Source, SourceKind,
 };
 use crate::player::Player;
 use crate::theme::presentation::{backdrop, page_shadow};
@@ -81,17 +82,15 @@ pub struct Presentation {
     did_swipe: bool,
 }
 
-/// 一页图的身份：页码 + 出图尺寸 + 裁切位置。任何一个变了就得重渲。
+/// 一页图的身份：页码 + 出图尺寸。任何一个变了就得重渲。
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Key {
     pub page: usize,
     pub width: u32,
     pub height: u32,
-    pub crop_x: u32,
-    pub crop_y: u32,
 }
 
-/// 一帧的舞台几何：显示多大、出多少像素、要不要裁。
+/// 一帧的舞台几何：显示多大、出多少像素。
 #[derive(Clone, Copy, Debug)]
 pub struct Plan {
     pub disp_w: f32,
@@ -123,8 +122,8 @@ pub fn plan_for(
             }
             (width, height)
         }
-        // 拉伸与裁切都铺满舞台；区别在出图（裁切按盖住的比例出，再切）。
-        StretchMode::Fill | StretchMode::Cover => (aw, ah),
+        // 拉伸铺满舞台。
+        StretchMode::Fill => (aw, ah),
     };
 
     // 出图尺寸（逻辑像素）。
@@ -134,64 +133,17 @@ pub fn plan_for(
             let width = (disp_w * scale).max(disp_h * scale / aspect);
             (width / scale, width / scale * aspect)
         }
-        // 裁切：按盖住舞台的比例出图。
-        (StretchMode::Cover, true) => {
-            let mut width = aw;
-            let mut height = width * aspect;
-            if height < ah {
-                height = ah;
-                width = height / aspect;
-            }
-            (width, height)
-        }
         _ => (disp_w, disp_h),
     };
 
+    // 像素预算：一页最多约 8.3 MP（4K）。超了按比例缩，宁可略软也别一次吃掉上百 MB。
     let mut raster_w = bucket(render_w * scale);
     let mut raster_h = ((raster_w as f32) * (render_h / render_w)).round().max(1.0) as u32;
-
-    // 像素预算：一页最多约 8.3 MP（4K）。超了按比例缩，宁可略软也别一次吃掉上百 MB。
-    //
-    // 裁切铺满要分开算：PDF 只渲染**裁切框**那一块（整页网格是虚拟的，不分配内存），
-    // 所以预算应该管裁切框；`.keynn` 是整页出图后再裁，预算管整页。
-    let mut crop = None;
-    if stretch == StretchMode::Cover {
-        let mut target_w = (disp_w * scale).round().max(1.0);
-        let mut target_h = (disp_h * scale).round().max(1.0);
-        if kind.anisotropic() {
-            let pixels = target_w * target_h;
-            if pixels > MAX_RASTER_PIXELS {
-                let shrink = (MAX_RASTER_PIXELS / pixels).sqrt();
-                target_w = (target_w * shrink).round().max(1.0);
-                target_h = (target_h * shrink).round().max(1.0);
-            }
-        } else {
-            let pixels = raster_w as f32 * raster_h as f32;
-            if pixels > MAX_RASTER_PIXELS {
-                let shrink = (MAX_RASTER_PIXELS / pixels).sqrt();
-                raster_w = ((raster_w as f32 * shrink).round() as u32).max(1);
-                raster_h = ((raster_h as f32 * shrink).round() as u32).max(1);
-                target_w = (target_w * shrink).round().max(1.0);
-                target_h = (target_h * shrink).round().max(1.0);
-            }
-        }
-        let (target_w, target_h) = (target_w as u32, target_h as u32);
-        let x = raster_w.saturating_sub(target_w) / 2;
-        let y = raster_h.saturating_sub(target_h) / 2;
-        crop = Some(Crop {
-            x,
-            y,
-            width: target_w.min(raster_w),
-            height: target_h.min(raster_h),
-        });
-    } else {
-        // 出图尺寸就是分配尺寸（PDF 与 `.keynn` 都一样）：超预算要降，8K 屏也吃不满内存。
-        let pixels = raster_w as f32 * raster_h as f32;
-        if pixels > MAX_RASTER_PIXELS {
-            let shrink = (MAX_RASTER_PIXELS / pixels).sqrt();
-            raster_w = ((raster_w as f32 * shrink).round() as u32).max(1);
-            raster_h = ((raster_h as f32 * shrink).round() as u32).max(1);
-        }
+    let pixels = raster_w as f32 * raster_h as f32;
+    if pixels > MAX_RASTER_PIXELS {
+        let shrink = (MAX_RASTER_PIXELS / pixels).sqrt();
+        raster_w = ((raster_w as f32 * shrink).round() as u32).max(1);
+        raster_h = ((raster_h as f32 * shrink).round() as u32).max(1);
     }
 
     Plan {
@@ -201,14 +153,11 @@ pub fn plan_for(
             page: usize::MAX, // 调用方填
             width: raster_w,
             height: raster_h,
-            crop_x: crop.map_or(0, |crop| crop.x),
-            crop_y: crop.map_or(0, |crop| crop.y),
         },
         request: RasterRequest {
             page: usize::MAX,
             width: raster_w,
             height: raster_h,
-            crop,
         },
     }
 }
@@ -315,8 +264,25 @@ impl Presentation {
 
     /// 交还全部位图（窗口关闭或被换掉时调用）。
     pub fn release(&mut self, window: &mut Window, cx: &mut App) {
+        let mut images: Vec<Arc<RenderImage>> =
+            self.cache.drain().map(|(_, image)| image).collect();
+        images.extend(self.to_drop.drain(..));
+        drop_all(images, Some(window), cx);
+    }
+
+    /// 字体变了：`.keynn` 要重渲（它是源数据），PDF 不用（画面已经烘焙好）。
+    pub fn on_fonts(&mut self, fonts: &FontSettings, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings.fonts = fonts.clone();
+        if self.info.kind != SourceKind::Deck {
+            return;
+        }
+        self.source.set_fonts(fonts);
+        self.generation = self.source.begin_generation();
         let images: Vec<Arc<RenderImage>> = self.cache.drain().map(|(_, image)| image).collect();
         drop_all(images, Some(window), cx);
+        self.inflight.clear();
+        self.failed.clear();
+        cx.notify();
     }
 
     /// 主题变了：`.keynn` 要重渲（它是源数据），PDF 不用（画面已经烘焙好）。
@@ -326,6 +292,8 @@ impl Presentation {
             return;
         }
         self.source.set_theme(theme);
+        // 让还在队列里的旧主题请求作废，别让它们排在新主题前面。
+        self.generation = self.source.begin_generation();
         let images: Vec<Arc<RenderImage>> = self.cache.drain().map(|(_, image)| image).collect();
         drop_all(images, Some(window), cx);
         self.inflight.clear();
@@ -381,6 +349,7 @@ impl Presentation {
             "end" => self.go(self.info.pages.len().saturating_sub(1), cx),
             "f" => window.toggle_fullscreen(),
             "s" => self.cycle_stretch(!shift, cx),
+            "r" => self.retry_current(cx),
             // 全屏时 Esc 先退全屏，再按才回到首页（与编辑器的演示一致）。
             "escape" if window.is_fullscreen() => window.toggle_fullscreen(),
             "escape" => self.exit(window, cx),
@@ -545,15 +514,32 @@ impl Presentation {
         let _ = cx;
     }
 
-    /// 排一页（已有图或在途就跳过）。
+    /// 重试当前页：清掉失败记录，下一帧重新请求。失败页平时**不会**自动重试。
+    fn retry_current(&mut self, cx: &mut Context<Self>) {
+        if self.failed.remove(&self.index).is_some() {
+            self.inflight.remove(&self.index);
+            cx.notify();
+        }
+    }
+
+    /// 排一页（已有图、在途或已失败就跳过）。
     fn request_page(&mut self, plan: Plan) {
         let page = plan.request.page;
-        if self.cache.contains_key(&plan.key) || self.inflight.contains_key(&page) {
+        if self.cache.contains_key(&plan.key)
+            || self.inflight.contains_key(&page)
+            || self.failed.contains_key(&page)
+        {
             return;
         }
-        self.failed.remove(&page);
-        if let Some(id) = self.source.request(plan.request, self.generation) {
-            self.inflight.insert(page, (plan.key, id));
+        match self.source.request(plan.request, self.generation) {
+            Some(id) => {
+                self.inflight.insert(page, (plan.key, id));
+            }
+            // 渲染线程已经退出：记成失败，别再每帧重发。
+            None => {
+                self.failed
+                    .insert(page, "渲染线程已退出，请重新打开文件".to_string());
+            }
         }
     }
 }
@@ -591,7 +577,7 @@ impl Render for Presentation {
                 .into_any_element()
         } else {
             let (text, tone) = match error {
-                Some(error) => (format!("这一页渲染失败\n{error}"), c.error),
+                Some(error) => (format!("这一页渲染失败\n{error}\n按 R 重试"), c.error),
                 None => ("渲染中…".to_string(), c.muted),
             };
             div()
@@ -648,6 +634,7 @@ impl Render for Presentation {
         };
 
         let weak = self.player.clone();
+        let font_weak = self.player.clone();
         let controls = bar
             .child(
                 div()
@@ -709,6 +696,16 @@ impl Render for Presentation {
                             ),
                     ),
             )
+            .child(
+                widgets::icon_button("player-fonts", "text-font", "字体设置")
+                    .on_click(move |_event, window, cx| {
+                        if let Some(player) = font_weak.upgrade() {
+                            player.update(cx, |player, cx| {
+                                player.open_font_settings(window, cx)
+                            });
+                        }
+                    }),
+            )
             .child(widgets::section_label("主题", cx))
             .child(widgets::theme_dots(
                 "player-theme",
@@ -734,6 +731,12 @@ impl Render for Presentation {
                     .w(px(56.0))
                     .child(self.stretch.label()),
             )
+            .when(self.failed.contains_key(&self.index), |bar| {
+                bar.child(
+                    widgets::icon_button("player-retry", "refresh", "重试这一页 (R)")
+                        .on_click(cx.listener(|this, _event, _window, cx| this.retry_current(cx))),
+                )
+            })
             .child(
                 widgets::icon_button(
                     "player-fullscreen",
@@ -944,7 +947,6 @@ mod tests {
         let plan = plan(StretchMode::Contain, SourceKind::Pdf, (2000.0, 1000.0));
         assert!((plan.disp_h - 1000.0).abs() < 0.01);
         assert!((plan.disp_w - 1777.78).abs() < 0.1);
-        assert!(plan.request.crop.is_none());
     }
 
     /// 拉伸：显示框就是舞台，PDF 直接按舞台像素网格出图（各向异性）。
@@ -954,22 +956,6 @@ mod tests {
         assert_eq!((plan.disp_w, plan.disp_h), (2000.0, 1000.0));
         assert_eq!(plan.request.width, 2048); // 2000 向上取到 64 的倍数
         assert_eq!(plan.request.height, 1024);
-        assert!(plan.request.crop.is_none());
-    }
-
-    /// 裁切：出图按盖住的比例（比舞台大），再居中裁到舞台。
-    #[test]
-    fn cover_crops_the_overflow() {
-        let plan = plan(StretchMode::Cover, SourceKind::Pdf, (2000.0, 1000.0));
-        assert_eq!((plan.disp_w, plan.disp_h), (2000.0, 1000.0));
-        let crop = plan.request.crop.expect("cover 必须裁切");
-        assert!(crop.width <= plan.request.width);
-        assert!(crop.height <= plan.request.height);
-        // 16:9 的页面要在更扁的舞台上铺满，只能裁掉上下。
-        assert!(crop.height < plan.request.height);
-        // 裁切后的尺寸就是舞台像素（显示时 1:1）。
-        assert_eq!(crop.width, 2000);
-        assert_eq!(crop.height, 1000);
     }
 
     /// 补边不改几何，只是背景由舞台负责填色。
@@ -978,7 +964,9 @@ mod tests {
         let contain = plan(StretchMode::Contain, SourceKind::Pdf, (2000.0, 1000.0));
         let pad = plan(StretchMode::Pad, SourceKind::Pdf, (2000.0, 1000.0));
         assert_eq!(contain.disp_w, pad.disp_w);
+        assert_eq!(contain.disp_h, pad.disp_h);
         assert_eq!(contain.request.width, pad.request.width);
+        assert_eq!(contain.request.height, pad.request.height);
     }
 
     /// `.keynn` 只能等比出图：拉伸时按较宽一边出像素，显示时贴满。

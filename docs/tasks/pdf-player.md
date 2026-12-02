@@ -6,7 +6,8 @@
 > （`apps/huanshu-native` 已改成 lib + 两个 bin）。打包：`scripts/package-native.ps1 -Player`。
 >
 > 兑现的能力：打开即全屏、←→/空格/PageUp/PageDown/Home/End 翻页、点舞台翻页、触摸滑动、
-> 胶片条跳页、主题圆点（外壳）、四种铺法（等比 / 拉伸 / 裁切铺满 / 补边）、F 全屏、
+> 胶片条跳页、主题圆点（外壳）、三种铺法（等比 / 拉伸 / 补边）、字体设置
+> （首页 / 播放控制条 / `--fonts`）、F 全屏、
 > Esc 先退全屏再回首页、首页 + 最近打开 + 拖入文件、加密 `.keynn` 密码框、`--theme` / `--stretch` 启动参数。
 >
 > 尚未做：全览缩略图、切页动画、遥控器黑屏/白屏、演讲者视图、播放视图与编辑器 `present.rs` 合并
@@ -118,23 +119,25 @@ PixmapSettings { x_scale: w / page_w, y_scale: h / page_h, .. }
 实测 32:9 的页面拉到 1920×1080，字仍是 1:1 的清晰笔画（见探针截图）。这比「先渲染再拉伸」好一个档次，
 也省内存（出的就是屏幕像素数，不是 `max(w, h/aspect)` 那种放大几倍的光栅）。
 
-### 4.3 拉伸建议做成 4 态，而不是 2 态
+### 4.3 铺法：三种，不是四种
 
 现场（投影 / LED 墙 / 竖屏）真正需要的往往不是「压扁」：
 
 | 模式 | 行为 | 适用 |
 |---|---|---|
-| 等比留边 `contain` | 今天的行为 | 标准投影 |
+| 等比留边 `contain` | 完整可见、四周黑边 | 标准投影 |
 | 拉伸铺满 `fill` | 双向各向异性 | 要求铺满、能接受比例失真 |
-| 裁切铺满 `cover` | 等比放大到铺满、裁掉溢出 | 不想变形、可接受裁边（最常用） |
-| 补边 `pad` | 等比 + 空白区域填主题底色/黑/白 | 不想变形也舍不得裁 |
+| 补边 `pad` | 等比 + 空白区域填主题底色 | 不想变形也舍不得裁 |
 
 `S` 循环切换，`Shift+S` 反向；模式与主题一样记忆到设置里。
+最初设计里的「裁切铺满 `cover`」已删除（现场不如等比/补边直观）；旧设置里的 `cover`
+读档时落到 `pad`，不裁掉任何内容。
 
 ### 4.4 每页比例可以不同
 
 PDF 允许一页 4:3、下一页 16:9、再来一页竖版。舞台按**当前页**的比例算，全览的卡片高按每页自己的比例
-（今天的 `present.rs` 用一个全局 `aspect`，要改成 per-page）。
+（今天的 `present.rs` 用一个全局 `aspect`，要改成 per-page）。`.keynn` 例外：Typst 整副牌组共用
+`ExportOptions.aspect_ratio`，所以播放器统一按项目比例（缺省取第一页）定舞台。
 
 ### 4.5 像素预算
 
@@ -201,7 +204,7 @@ v0 的意义是把「hayro 画质」这个最大风险在 5 天内证伪或证�
 
 ## 8. 验收清单
 
-- 16:9 / 32:9 / 竖屏 / 4K 四种屏幕上，`contain` / `fill` / `cover` / `pad` 都正确；
+- 16:9 / 32:9 / 竖屏 / 4K 四种屏幕上，`contain` / `fill` / `pad` 都正确；
 - 20 份真实 PDF（幻术导出 / PowerPoint / Keynote / WPS 各若干）逐页对照 Chrome 截图无明显差异；
 - 翻页到 P99 帧延迟 < 120 ms（预取生效），随机跳页 < 250 ms；
 - 100 页 100 MB PDF 打开 < 1 s，内存长跑稳定；
@@ -255,12 +258,13 @@ hayro 0.7.1（typst 0.15.1 钉的版本，同样的页面）:
 
 - **没有另起 crate**：直接复用编辑器的主题与控件，省掉一整层抽象；代价是播放器二进制也带着
   编辑器依赖（73.6 MB vs 编辑器 85.8 MB）。真要瘦身时再把 `src/player/` 连同一小撮依赖抽出去。
-- **裁切铺满只渲染可见区域**：`render_into` + `Affine` 平移，出图就是屏幕像素；否则 32:9 牌组在 16:9
-  屏上要先生成 7680×2160 再裁（132 MB/页，实测会把队列堵死）。
 - **换代取消**：切铺法 / 改窗口尺寸时 `Source::begin_generation()`，后台丢弃旧代号的请求。
   没有它，队列里会排一串旧尺寸的大图，页面卡在「渲染中…」（第一版实测复现过）。
 - **等比与补边的唯一区别是留边颜色**：等比留黑（像投影仪），补边让主题底纹透出来。
 - **`.keynn` 换主题会重渲**：它是源数据；PDF 不重渲（成品画面）。
+- **打开在后台**：PDF 解析 / `.keynn` 解密 / 等页数都不占 UI 线程，首页显示「正在打开…」。
+- **字体设置是播放器自己的**：存在 `player.json`，`.keynn` 用它现渲染（改完立即重渲），
+  PDF 不受影响；旧档从 `bootstrap.json` 迁一次后不再依赖编辑器。
 - 加密 `.keynn` 用 `password_dialog`（`PasswordMode::Decrypt`），密码错了把错误写回框里重试。
 
 ### 怎么跑 / 怎么验
@@ -268,9 +272,9 @@ hayro 0.7.1（typst 0.15.1 钉的版本，同样的页面）:
 ```powershell
 # 开发
 cargo run -p huanshu-native --bin huanshu-player -- target/verify/release-smoke.pdf
-cargo run -p huanshu-native --bin huanshu-player -- x.keynn --theme light-notes --stretch cover
+cargo run -p huanshu-native --bin huanshu-player -- x.keynn --theme light-notes --stretch pad
 
-# 单测（17 个：铺法几何、裁切、手势、最近打开、加密包往返）
+# 单测（铺法几何、手势、最近打开、加密包往返）
 cargo test -p huanshu-native --lib player
 
 # 打包（便携 exe，到 dist-package/huanshu-player_windows_x64.exe）
@@ -279,10 +283,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-native.ps1 -
 # 截图（真机自动驱动；-ExePath/-File 是给播放器加的两个参数）
 powershell -NoProfile -ExecutionPolicy Bypass -File apps/huanshu-native/tools/drive.ps1 `
   -ExePath target\debug\huanshu-player.exe -File target\verify\release-smoke.pdf `
-  -Out target\player-shots -Steps "shot:fill;key:s;wait:4;shot:cover"
+  -Out target\player-shots -Steps "shot:fill;key:s;wait:4;shot:pad"
 ```
 
-已验证：16:9 PDF 全屏、32:9 PDF 的四种铺法、`.keynn`（矢量与图片牌组）、加密 `.keynn` 往返、
+已验证：16:9 PDF 全屏、32:9 PDF 的三种铺法、`.keynn`（矢量与图片牌组）、加密 `.keynn` 往返、
 首页 + 最近打开、release 便携 exe、编辑器 bin 未受影响（107 个 lib 测试通过、首页截图正常）。
 
 **没验证**：真实 4K 触屏 / 遥控器上的手感；`Esc` 在退出全屏后第二次按键在自动化里偶尔丢焦点

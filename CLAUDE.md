@@ -148,7 +148,7 @@ cargo run -p huanshu-core --example build_deck -- target\build-home deck.json as
   `src/main.rs` 与 `src/bin/player.rs` 各一行）。播放器复用 app 的主题 token、控件、Carbon 图标、
   `platform`（异步文件对话框、全屏、退出语义）与 `password_dialog`；自己的代码全在 `src/player/`
   （`mod.rs` 根视图+首页、`source.rs` 页面来源、`keynn.rs` 工程包、`presentation.rs` 播放视图、
-  `settings.rs` 设置）。打包：`scripts/package-native.ps1 -Player` 出便携 exe 与
+  `fonts.rs` 字体设置、`settings.rs` 设置）。打包：`scripts/package-native.ps1 -Player` 出便携 exe 与
   `HuanshuPlayer_<版本>_x64-setup.exe`（独立产品键 `HuanshuPlayer`、装到 `%LOCALAPPDATA%\HuanshuPlayer`，
   与编辑器的 `HuanshuNative` 并存，互不覆盖）。`build.rs` 用 `compile_for("huanshu-player")`
   单独写版本资源（ProductName / FileDescription 都是「幻述播放器」），**不要**改回 `compile()`，
@@ -158,11 +158,11 @@ cargo run -p huanshu-core --example build_deck -- target\build-home deck.json as
   （4K 171 ms，25 页缩略图 162 ms）。所以播放器**显式依赖 0.9**，两版并存只是多编一次。
   改版本时只改 `player/source.rs` 的适配层。实测见 `docs/tasks/pdf-player.md`。
 - **拉伸在光栅化里做，不是缩位图**：PDF 用 `render_into` 传 `Affine`（x/y 各自缩放），
-  按目标像素网格出图，字仍是 1:1；「裁切铺满」只渲染裁切框那一块（整页网格是虚拟的，不分配内存）。
+  按目标像素网格出图，字仍是 1:1。
   `.keynn` 走 Typst，只能等比出图，拉伸退回「按宽度出图 + 舞台贴满」，与编辑器里的演示一致。
-  四种铺法：等比（黑边）/ 拉伸 / 裁切铺满 / 补边（主题底纹透出来，这是与等比的唯一区别）。
+  三种铺法：等比（黑边）/ 拉伸 / 补边（主题底纹透出来，这是与等比的唯一区别）。
 - **一条后台渲染线程**（文档在 hayro 里不是 `Send`，且解析缓存只能单线程用）：界面层发
-  `(页, 出图像素, 裁切框)`，收回 RGBA。**换代机制**：舞台尺寸或铺法一变就 `Source::begin_generation()`，
+  `(页, 出图像素)`，收回 RGBA。**换代机制**：舞台尺寸或铺法一变就 `Source::begin_generation()`，
   后台把旧代号的请求直接丢掉——否则切铺法后队列里会排一串按旧尺寸渲染的大图，当前页要等好几秒
   （实测踩过：5 张 7680×2160 排在前面，页面卡在「渲染中…」）。
 - **预取规则**：当前页没出图时**只请求当前页**；出图后才预取 −1…+3。单页光栅上限约 8.3 MP（4K），
@@ -172,8 +172,10 @@ cargo run -p huanshu-core --example build_deck -- target\build-home deck.json as
   （`CryptoService`）。素材按 `media:<id>` 用 `Assets::insert_bytes` 注入，牌组经
   `slide_v2::migrate_deck` 后交给 `export::renderer().render_pixels`。加密包先弹 `password_dialog`，
   密码错了把错误写回框里。
-- **设置**存 `<data_dir>/player.json`（主题、铺法、最近打开），字体只读 `state::load_bootstrap_settings()`，
-  **不调 `AppState::load()`**（不建库、不写用户数据）。首页支持拖入文件。
+- **设置**存 `<data_dir>/player.json`（主题、铺法、字体、最近打开），**不调 `AppState::load()`**
+  （不建库、不写用户数据）。字体设置页从首页或播放控制条打开（`--fonts` 可直接启动到该页），
+  也可在播放中调；改字体立即保存并让 `.keynn` 重渲（PDF 是成品画面，不受影响）。
+  旧 `player.json` 没有 `fonts` 时从 `bootstrap.json` 迁一次，之后只认播放器自己的设置。
 - **翻页箭头只在指针贴边时出现**（现场反馈：常显会压住幻灯片内容）：舞台左右边缘各有一个
   96×120 的透明命中区，`on_hover` 才把箭头画出来，点击这个命中区就是上一页/下一页，
   其余位置点击仍是「下一页」。箭头本身**不注册命中盒、不 `occlude`**——否则指针停在箭头上
@@ -961,11 +963,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-native.ps1
 
 ### 随 tag 发布
 
-`.github/workflows/release.yml` 的 `native-windows` job 在 `windows-latest` 上跑同一个脚本
-（先 `choco install nsis`，否则只能出免安装 exe），`native-macos` job `needs: native-windows`，
-两个 job 串行避免重复创建 Release。发布说明读 `.github/release-notes.md`——**说明文字放文件而不是内联，
-`.ps1` 里内联中文会被 ANSI 读成乱码**。两个 job 都不再需要 bun：构建是纯 Rust，Carbon 图标集已内嵌在
-`assets/carbon/`。
+`.github/workflows/release.yml` 只保留 `native-windows` job（`windows-latest`，先 `choco install nsis`）：
+依次跑 `scripts/package-native.ps1` 与 `scripts/package-native.ps1 -Player`，产物里**只上传两个安装包**：
+`HuanshuNative_*_x64-setup.exe` 与 `HuanshuPlayer_*_x64-setup.exe`；不传免安装 exe，也不跑 macOS。
+发布说明读 `.github/release-notes.md`——**说明文字放文件而不是内联，`.ps1` 里内联中文会被 ANSI
+读成乱码**。CI 不需要 bun：构建是纯 Rust，Carbon 图标集已内嵌在 `assets/carbon/`。
 
 ### macOS 打包（`scripts/package-native-macos.sh`）
 
@@ -983,25 +985,29 @@ scripts/package-native-macos.sh               # 本机架构；--universal 合�
   脚本会公证并 `stapler staple` 到 DMG。
 - `CFBundleName` 决定菜单栏第一项的名字（裸跑 `target/release/huanshu-native` 时是二进制名）；
   `CFBundleDevelopmentRegion = zh_CN`，系统自动加的菜单项才是中文。
-- 随 tag 发布：`release.yml` 的 `native-macos` job（`macos-14`，`--universal`），同样 `needs: release`，
-  产物追加到同一个 Release。
+- macOS 脚本保留用于本机打包；当前的 tag 发布流程**不跑 macOS**，DMG / zip 不会上传到 Release。
 - 版本号只有一个来源：`apps/huanshu-native/Cargo.toml`（`CARGO_PKG_VERSION` → exe 版本资源与
   `CFBundleShortVersionString`，`package-native.ps1` 的安装包文件名也读它）。
 
 ### Linux 打包（`scripts/package-native-linux.sh`，pacman 包）
 
 ```bash
-scripts/package-native-linux.sh               # 产出到 dist-package/
-scripts/package-native-linux.sh /tmp/pkgs     # 产出到指定目录
+scripts/package-native-linux.sh               # 编辑器，产出到 dist-package/
+scripts/package-native-linux.sh /tmp/pkgs     # 指定输出目录
+scripts/package-native-linux.sh --player      # 独立播放器（huanshu-player）
+scripts/package-native-linux.sh --player /tmp/pkgs
 ```
 
-`cargo build --release -p huanshu-native` → `packaging/arch/PKGBUILD`（makepkg）→
-`dist-package/huanshu-native-<version>-<rel>-x86_64.pkg.tar.zst`（另有 `-debug` 拆分包，可不装）。
-安装：`sudo pacman -U huanshu-native-0.6.1-1-x86_64.pkg.tar.zst`。
+`cargo build --release -p huanshu-native` → `packaging/arch/PKGBUILD`（编辑器）或
+`packaging/arch/player/PKGBUILD`（播放器）→ `dist-package/huanshu-<native|player>-<version>-<rel>-x86_64.pkg.tar.zst`
+（另有 `-debug` 拆分包，可不装）。
+安装：`sudo pacman -U huanshu-player-<版本>-1-x86_64.pkg.tar.zst`。
+两个包并存，互不覆盖；播放器有独立的 `huanshu-player.desktop` 与 `StartupWMClass=huanshu-player`。
 
-包里的东西：`/usr/bin/huanshu-native`、`/usr/share/applications/huanshu-native.desktop`
+编辑器包里的东西：`/usr/bin/huanshu-native`、`/usr/share/applications/huanshu-native.desktop`
 （`StartupWMClass=huanshu-native`，与窗口的 app id 一致）、`/usr/share/icons/hicolor/*/apps/`、
-`/usr/share/licenses/huanshu-native/LICENSE`。依赖：Vulkan（GPUI 的 blade）、wayland、libxkbcommon、
+`/usr/share/licenses/huanshu-native/LICENSE`。播放器包里换成 `huanshu-player` 的同名条目。
+依赖：Vulkan（GPUI 的 blade）、wayland、libxkbcommon、
 fontconfig、xdg-desktop-portal（rfd 的文件面板）、noto-fonts-cjk（默认中文字体）。
 
 - **PKGBUILD 里必须 `options=('!lto')`**：makepkg 默认给 `CFLAGS` 加 `-flto=auto`，

@@ -7,28 +7,47 @@
 
 use std::path::PathBuf;
 
-use serde::{Deserialize, Serialize};
+use huanshu_core::types::FontSettings;
+use serde::{Deserialize, Deserializer, Serialize};
 
-/// 舞台的四种铺法。默认铺满（原版演示的默认就是拉伸）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+/// 舞台的三种铺法。默认铺满（原版演示的默认就是拉伸）。
+///
+/// 旧的「裁切铺满」（`cover`）已移除：它只是等比放大后裁边，现场不如
+/// 等比/补边直观。旧设置里的 `cover` 在读档时落到 [`StretchMode::Pad`]，
+/// 不裁掉任何内容。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum StretchMode {
-    /// 等比缩到能放下，四周留背景。
+    /// 等比缩到能放下，四周留黑边。
     Contain,
     /// 双向拉伸铺满，比例会失真 —— 原版演示里的「拉伸」。
     #[default]
     Fill,
-    /// 等比放大到铺满，裁掉溢出的边，不变形。
-    Cover,
     /// 等比放下，空白处填主题底色（不留黑边）。
     Pad,
 }
 
+impl<'de> Deserialize<'de> for StretchMode {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = String::deserialize(deserializer)?;
+        Ok(match value.as_str() {
+            "contain" => StretchMode::Contain,
+            "fill" => StretchMode::Fill,
+            "pad" => StretchMode::Pad,
+            // 已删除的模式：等比留边、不裁切是更安全的落点。
+            "cover" => StretchMode::Pad,
+            other => {
+                eprintln!("[player] 不认识的铺法 {other}，改用拉伸");
+                StretchMode::Fill
+            }
+        })
+    }
+}
+
 impl StretchMode {
-    pub const ALL: [StretchMode; 4] = [
+    pub const ALL: [StretchMode; 3] = [
         StretchMode::Contain,
         StretchMode::Fill,
-        StretchMode::Cover,
         StretchMode::Pad,
     ];
 
@@ -36,8 +55,7 @@ impl StretchMode {
     pub fn next(self) -> Self {
         match self {
             StretchMode::Contain => StretchMode::Fill,
-            StretchMode::Fill => StretchMode::Cover,
-            StretchMode::Cover => StretchMode::Pad,
+            StretchMode::Fill => StretchMode::Pad,
             StretchMode::Pad => StretchMode::Contain,
         }
     }
@@ -46,8 +64,7 @@ impl StretchMode {
         match self {
             StretchMode::Contain => StretchMode::Pad,
             StretchMode::Fill => StretchMode::Contain,
-            StretchMode::Cover => StretchMode::Fill,
-            StretchMode::Pad => StretchMode::Cover,
+            StretchMode::Pad => StretchMode::Fill,
         }
     }
 
@@ -56,16 +73,14 @@ impl StretchMode {
         match self {
             StretchMode::Contain => "等比",
             StretchMode::Fill => "拉伸",
-            StretchMode::Cover => "裁切铺满",
             StretchMode::Pad => "补边",
         }
     }
 
     pub fn hint(self) -> &'static str {
         match self {
-            StretchMode::Contain => "等比缩放到完整可见，四周留背景 (S)",
+            StretchMode::Contain => "等比缩放到完整可见，四周留黑边 (S)",
             StretchMode::Fill => "拉伸铺满屏幕（比例会失真）(S)",
-            StretchMode::Cover => "等比放大铺满，裁掉溢出的边 (S)",
             StretchMode::Pad => "等比缩放到完整可见，空白填主题底色 (S)",
         }
     }
@@ -75,7 +90,6 @@ impl StretchMode {
         match self {
             StretchMode::Contain => "fit-to-width",
             StretchMode::Fill => "fit-to-screen",
-            StretchMode::Cover => "crop",
             StretchMode::Pad => "border-full",
         }
     }
@@ -88,6 +102,9 @@ pub struct Settings {
     /// 外壳主题 id（与 `huanshu_core::themes::APP_THEMES` 同一组）。
     pub theme: String,
     pub stretch: StretchMode,
+    /// 幻灯片字体（标题 / 副标题 / 正文 / …）。`.keynn` 用它现渲染；
+    /// PDF 是成品画面，不受影响。
+    pub fonts: FontSettings,
     /// 最近打开的文件，最新的在前。
     pub recent: Vec<PathBuf>,
 }
@@ -97,6 +114,7 @@ impl Default for Settings {
         Self {
             theme: huanshu_core::themes::DEFAULT_THEME.to_string(),
             stretch: StretchMode::default(),
+            fonts: FontSettings::default(),
             recent: Vec::new(),
         }
     }
@@ -111,14 +129,38 @@ impl Settings {
     }
 
     /// 读不到或解析失败就用默认值：播放器不该因为设置坏了打不开。
+    ///
+    /// 旧版 `player.json` 没有 `fonts` 字段（当时借用编辑器的字体设置），
+    /// 读档时从 `bootstrap.json` 迁一次；之后字体只认播放器自己的设置。
     pub fn load() -> Self {
-        let Ok(text) = std::fs::read_to_string(Self::path()) else {
-            return Self::default();
+        let bootstrap_fonts = || {
+            huanshu_core::state::load_bootstrap_settings()
+                .map(|settings| settings.fonts)
+                .unwrap_or_default()
         };
-        serde_json::from_str(&text).unwrap_or_else(|error| {
-            eprintln!("[player] 设置读取失败，用默认值：{error}");
-            Self::default()
-        })
+        let Ok(text) = std::fs::read_to_string(Self::path()) else {
+            let mut settings = Self::default();
+            settings.fonts = bootstrap_fonts();
+            settings.fonts.normalize();
+            return settings;
+        };
+        let value: serde_json::Value = match serde_json::from_str(&text) {
+            Ok(value) => value,
+            Err(error) => {
+                eprintln!("[player] 设置读取失败，用默认值：{error}");
+                let mut settings = Self::default();
+                settings.fonts = bootstrap_fonts();
+                settings.fonts.normalize();
+                return settings;
+            }
+        };
+        let has_fonts = value.get("fonts").is_some();
+        let mut settings: Self = serde_json::from_value(value).unwrap_or_default();
+        if !has_fonts {
+            settings.fonts = bootstrap_fonts();
+        }
+        settings.fonts.normalize();
+        settings
     }
 
     /// 写失败只记一行日志：现场播放不该被一个只读的配置目录挡住。
@@ -161,9 +203,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn stretch_cycles_cover_all_four_modes() {
+    fn stretch_cycles_cover_all_three_modes() {
         let mut mode = StretchMode::Contain;
-        for _ in 0..4 {
+        for _ in 0..3 {
             mode = mode.next();
         }
         assert_eq!(mode, StretchMode::Contain);
@@ -190,6 +232,18 @@ mod tests {
         assert_eq!(settings.theme, "dark-blue");
         assert_eq!(settings.stretch, StretchMode::Fill);
         let old: Settings = serde_json::from_str(r#"{"stretch":"cover","future":1}"#).unwrap();
-        assert_eq!(old.stretch, StretchMode::Cover);
+        assert_eq!(old.stretch, StretchMode::Pad);
+        let unknown: Settings = serde_json::from_str(r#"{"stretch":"zoom"}"#).unwrap();
+        assert_eq!(unknown.stretch, StretchMode::Fill);
+        assert_eq!(unknown.fonts, FontSettings::default());
+    }
+
+    #[test]
+    fn fonts_round_trip_through_player_json() {
+        let mut settings = Settings::default();
+        settings.fonts.title = "Source Han Serif SC".to_string();
+        let text = serde_json::to_string(&settings).unwrap();
+        let back: Settings = serde_json::from_str(&text).unwrap();
+        assert_eq!(back.fonts.title, "Source Han Serif SC");
     }
 }

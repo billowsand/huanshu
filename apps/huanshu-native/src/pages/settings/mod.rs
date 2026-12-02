@@ -8,7 +8,7 @@
 //! 子模块：`appearance` 字体与预览、`models` 服务卡片与连接状态、`service_form`
 //! 可复用的服务表单（首次向导也用它）、`generation` 生成参数、`storage` 存储与缓存。
 
-mod appearance;
+pub(crate) mod appearance;
 mod generation;
 mod models;
 pub mod service_form;

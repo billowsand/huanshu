@@ -7,15 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-02
+
 ### 新增
 - **独立播放器 `huanshu-player`**：与编辑器同一个 crate 的第二个可执行程序，只读播放
   PDF 与 `.keynn`（含加密包，弹密码框）。打开即全屏，`←→`/空格/PageUp/PageDown/Home/End 翻页、
   点舞台翻页、触摸滑动、胶片条跳页、`F` 全屏、`Esc` 先退全屏再回首页；首页有最近打开、支持拖入文件。
-  四种铺法：等比（黑边）/ 拉伸铺满 / 裁切铺满 / 补边。PDF 的拉伸直接在各向异性光栅化里完成
-  （`render_into` + `Affine`），字不变糊；裁切只渲染可见区域。主题只作用于播放器外壳，
+  三种铺法：等比（黑边）/ 拉伸铺满 / 补边。PDF 的拉伸直接在各向异性光栅化里完成
+  （`render_into` + `Affine`），字不变糊。主题只作用于播放器外壳，
   `.keynn` 因为是源数据，换主题会重新渲染幻灯片。设置存 `<数据目录>/player.json`，不碰数据库。
   打包：`scripts/package-native.ps1 -Player` 出便携 exe 与 `HuanshuPlayer_<版本>_x64-setup.exe`
   （独立产品键与安装目录，可与编辑器并存）。
+- **播放器字体设置**：首页、播放控制条或 `--fonts` 打开，覆盖界面 / 标题 / 副标题 / 正文 /
+  注释 / 数字 / 代码 / 数学 / 兜底字体；存 `player.json` 并立即重渲 `.keynn`，PDF 内容不受影响。
 - 表格页 `table_focus`：文稿里的 GFM 管道表格按位置挂到 H2/H3，短正文随文本页、长正文单独成页；
   带表格的页固定 `table_focus`（左侧解读要点 + 右侧表格卡），表格数据由代码从 page plan 挂载，
   模型只写解读要点，repair 不能改写或丢掉表格。表格页不能转换成图文页。
@@ -60,6 +64,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `takeaway` 要求一句话、不重复标题。
 
 ### 修复
+- 播放器渲染失败页不再每帧重试、错误会显示并提供 `R` 重试；打开 PDF / `.keynn` 改为后台执行，
+  首页显示「正在打开…」。
+- 播放器 `.keynn` 统一按项目比例定舞台、打开时只迁移一次牌组，翻页不再整副克隆；字体从
+  `player.json` 读取并在切换时重渲。
 - 长标题封面（16:9）第二行只剩两三个字（宽屏封面此前已用 `balanced` 处理）。
 - 5 张卡片 3+2 的末行整张卡片文字被居中（`align(center, row)` 会继承进卡片）。
 - 模型输出 `"tone": null` 时整副牌组编译失败（`tone-of` 现在回落到 neutral）。
